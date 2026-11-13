@@ -131,6 +131,8 @@ fun FillCameraScreen(onFinished: () -> Unit) {
         onCaptured = { bitmap ->
             busy = true
             scope.launch {
+                // Read once, outside the lambda: expectationFor is not a suspend function.
+                val names = graph.medications.namesById()
                 val outcome = graph.vision.verifyFill(
                     source = bitmap,
                     days = days,
@@ -144,7 +146,6 @@ fun FillCameraScreen(onFinished: () -> Unit) {
                         if (slot == null) {
                             null
                         } else {
-                            val names = graph.medications.namesById()
                             slotId!! to slot.items.map { item ->
                                 PillMatcher.Expectation(
                                     medId = item.medId,

@@ -133,7 +133,7 @@ fun TodayScreen(
             SectionCard("Time to refill your pill organizer") {
                 Caption("Every fill is checked before it counts.")
                 Spacer(Modifier.height(12.dp))
-                PrimaryAction("Fill now", onFill)
+                PrimaryAction("Fill now", onClick = onFill)
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -183,7 +183,7 @@ fun TodayScreen(
             SectionCard("No dose times yet") {
                 Caption("Add the times she takes medicines, and what goes in each one.")
                 Spacer(Modifier.height(12.dp))
-                PrimaryAction("Set up the prescription", onOpenPrescription)
+                PrimaryAction("Set up the prescription", onClick = onOpenPrescription)
             }
         } else {
             SectionCard("Nothing open") {

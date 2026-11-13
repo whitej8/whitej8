@@ -47,9 +47,9 @@ fun SectionCard(
 @Composable
 fun PrimaryAction(
     text: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,

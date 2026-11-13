@@ -187,7 +187,7 @@ fun OrganizerScreen(onFillNow: () -> Unit, onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
-        PrimaryAction("Fill now", onFillNow)
+        PrimaryAction("Fill now", onClick = onFillNow)
         Spacer(Modifier.height(8.dp))
         Caption("Fills are checked but never appear in the doctor log.")
         Spacer(Modifier.height(16.dp))
