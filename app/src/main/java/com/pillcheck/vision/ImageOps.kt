@@ -70,21 +70,6 @@ object ImageOps {
         )
     }
 
-    /**
-     * Skin mask in YCbCr. Deliberately generous: it is used to find the palm region and then to
-     * find what is *not* skin inside it, so a few false positives at the edges cost nothing.
-     */
-    fun skinMask(pixels: IntArray): BooleanArray = BooleanArray(pixels.size) { i ->
-        val p = pixels[i]
-        val r = (p shr 16) and 0xFF
-        val g = (p shr 8) and 0xFF
-        val b = p and 0xFF
-        val y = 0.299f * r + 0.587f * g + 0.114f * b
-        val cb = 128f - 0.168736f * r - 0.331264f * g + 0.5f * b
-        val cr = 128f + 0.5f * r - 0.418688f * g - 0.081312f * b
-        y > 40f && cb in 77f..130f && cr in 133f..180f && r > g && r > b
-    }
-
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         val width: Int get() = right - left + 1
         val height: Int get() = bottom - top + 1
@@ -232,6 +217,44 @@ object ImageOps {
     private fun bin(value: Float, low: Float, high: Float): Int {
         val t = ((value - low) / (high - low) * LAB_BINS).toInt()
         return t.coerceIn(0, LAB_BINS - 1)
+    }
+
+    /**
+     * The colour of the surface the medicines are lying on, taken as the mean Lab of the
+     * busiest histogram bin. Estimated rather than assumed, because the spec allows any
+     * surface: a hand, a counter, a cup lid, the contents of an organizer compartment.
+     */
+    fun dominantLab(pixels: IntArray): FloatArray {
+        if (pixels.isEmpty()) return floatArrayOf(0f, 0f, 0f)
+        val counts = IntArray(LAB_HISTOGRAM_SIZE)
+        val sums = Array(LAB_HISTOGRAM_SIZE) { FloatArray(3) }
+        // Every fourth pixel: the surface is by far the largest region, so a quarter of the
+        // frame finds it and costs a quarter of the time.
+        var i = 0
+        while (i < pixels.size) {
+            val p = pixels[i]
+            val lab = rgbToLab((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            val index = (bin(lab[0], 0f, 100f) * LAB_BINS + bin(lab[1], -90f, 100f)) * LAB_BINS +
+                bin(lab[2], -110f, 95f)
+            counts[index]++
+            sums[index][0] += lab[0]
+            sums[index][1] += lab[1]
+            sums[index][2] += lab[2]
+            i += 4
+        }
+        var best = 0
+        for (index in counts.indices) if (counts[index] > counts[best]) best = index
+        val n = counts[best].coerceAtLeast(1).toFloat()
+        return floatArrayOf(sums[best][0] / n, sums[best][1] / n, sums[best][2] / n)
+    }
+
+    /** CIE76 colour difference. Around 2 is just noticeable; 18 is "clearly a different colour". */
+    fun deltaE(a: FloatArray, b: FloatArray): Float {
+        if (a.size < 3 || b.size < 3) return 0f
+        val dl = a[0] - b[0]
+        val da = a[1] - b[1]
+        val db = a[2] - b[2]
+        return sqrt((dl * dl + da * da + db * db).toDouble()).toFloat()
     }
 
     /** 0 identical, 1 orthogonal. */

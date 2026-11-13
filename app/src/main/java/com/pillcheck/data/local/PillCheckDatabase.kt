@@ -13,10 +13,15 @@ import androidx.room.RoomDatabase
         DoseSlotEntity::class,
         DoseSlotItemEntity::class,
         DoseEventEntity::class,
-        HouseholdEntity::class,
-        HomePlaceEntity::class,
-        ScheduleChangeEntity::class,
-        TripPromptEntity::class,
+        DoseLineEntity::class,
+        AlarmStateEntity::class,
+        DoseSignatureEntity::class,
+        PlaceEntity::class,
+        OrganizerEntity::class,
+        OrganizerCompartmentEntity::class,
+        SmsRecipientEntity::class,
+        OutboundTextEntity::class,
+        TravelPromptEntity::class,
     ],
     version = 1,
     exportSchema = true,
@@ -24,9 +29,12 @@ import androidx.room.RoomDatabase
 abstract class PillCheckDatabase : RoomDatabase() {
     abstract fun medicationDao(): MedicationDao
     abstract fun scheduleDao(): ScheduleDao
-    abstract fun doseEventDao(): DoseEventDao
-    abstract fun householdDao(): HouseholdDao
-    abstract fun homeDao(): HomeDao
+    abstract fun doseLogDao(): DoseLogDao
+    abstract fun alarmStateDao(): AlarmStateDao
+    abstract fun doseSignatureDao(): DoseSignatureDao
+    abstract fun placeDao(): PlaceDao
+    abstract fun organizerDao(): OrganizerDao
+    abstract fun smsDao(): SmsDao
 
     companion object {
         fun build(context: Context): PillCheckDatabase =

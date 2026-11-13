@@ -6,21 +6,24 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
-import com.pillcheck.data.repo.HomeRepository
-import com.pillcheck.domain.HomePlace
+import com.pillcheck.data.repo.PlacesRepository
+import com.pillcheck.domain.Place
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * "Am I at home right now?" Wi-Fi is the primary signal: it answers within seconds of her phone
- * joining the router, and real home is matched by BSSID so a neighbour's identically named
+ * joining the router, and home is matched by router ID so a neighbour's identically named
  * network does not count.
  *
- * Reading Wi-Fi identity on Android 10+ requires location permission, which is why setup asks
- * for "Allow all the time" when home is configured. Without it this returns null and the app
- * falls back to the geofence and the manual "I'm home" button.
+ * Reading Wi-Fi identity on Android 10+ needs location permission, which is why setup asks for
+ * it when she sets home and not before. Without it this returns null and the app falls back to
+ * the geofence and the manual "I'm home" button.
  */
 class HomePresence(
     private val context: Context,
-    private val homes: HomeRepository,
+    private val places: PlacesRepository,
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
 
     data class WifiIdentity(val ssid: String?, val bssid: String?)
@@ -44,19 +47,18 @@ class HomePresence(
         return WifiIdentity(ssid, bssid)
     }
 
-    /** The active home she is currently at, or null. */
-    suspend fun matchedHome(): HomePlace? {
+    suspend fun matchedPlace(today: LocalDate = LocalDate.now(zone())): Place? {
         val wifi = currentWifi() ?: return null
-        return homes.matchesHomeWifi(wifi.ssid, wifi.bssid)
+        return places.matchingWifi(wifi.ssid, wifi.bssid, today)
     }
 
     /**
-     * "Take at home" is offered only when she is away. If home was never configured, or Wi-Fi
-     * identity is unreadable, the button is hidden rather than offered misleadingly.
+     * Take at home is offered only when she is away. With no home set, or no readable Wi-Fi
+     * identity, the button is hidden rather than offered misleadingly.
      */
-    suspend fun isAwayFromHome(): Boolean {
-        if (homes.activeHomes().isEmpty()) return false
+    suspend fun isAwayFromHome(today: LocalDate = LocalDate.now(zone())): Boolean {
+        if (places.active(today).isEmpty()) return false
         val wifi = currentWifi() ?: return false
-        return homes.matchesHomeWifi(wifi.ssid, wifi.bssid) == null
+        return places.matchingWifi(wifi.ssid, wifi.bssid, today) == null
     }
 }

@@ -3,191 +3,237 @@ package com.pillcheck.alarm
 import android.content.Context
 import android.util.Log
 import com.pillcheck.data.prefs.SettingsStore
-import com.pillcheck.data.remote.Relay
+import com.pillcheck.data.repo.AlarmStateRepository
 import com.pillcheck.data.repo.DoseLogRepository
-import com.pillcheck.data.repo.ScheduleRepository
-import com.pillcheck.data.repo.summarizeMismatch
+import com.pillcheck.data.repo.MedicationRepository
+import com.pillcheck.data.repo.OrganizerRepository
+import com.pillcheck.data.repo.PrescriptionRepository
+import com.pillcheck.data.repo.SignatureRepository
+import com.pillcheck.domain.AlarmState
+import com.pillcheck.domain.AppSettings
 import com.pillcheck.domain.DoseEvent
+import com.pillcheck.domain.DoseLine
 import com.pillcheck.domain.DoseSlot
-import com.pillcheck.domain.DoseStatus
 import com.pillcheck.domain.DoseTimeline
-import com.pillcheck.domain.OverrideReason
-import com.pillcheck.domain.PillMatchDetail
-import com.pillcheck.domain.Role
+import com.pillcheck.domain.ExpectedDose
+import com.pillcheck.domain.MedicineType
 import com.pillcheck.home.HomeMonitorService
 import com.pillcheck.home.HomePresence
 import com.pillcheck.notify.Notifications
+import com.pillcheck.sms.AlertComposer
+import com.pillcheck.sms.AlertDispatcher
+import com.pillcheck.vision.CheckMessages
+import com.pillcheck.vision.PillMatcher
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Everything that happens around a dose, in one place: alarms firing, notification buttons,
- * arriving home, a photo clearing the dose, and the watcher phone deciding a dose is late.
+ * Everything that happens around a dose: the alarm firing, the three buttons, arriving home, a
+ * photo clearing it, the missed cutoff, and every text that goes out.
  *
- * The invariant the whole design rests on: **only a pill photo clears a dose.** Delay and Take
- * at home move when the alarm next sounds; they never close it.
+ * Two rules the whole thing rests on:
+ *  - **a matching photo is the only way to clear a dose.** Delay and Take at home move when the
+ *    alarm next sounds; neither closes it. The sole exception is a missing-only result she
+ *    explicitly logs as a partial dose.
+ *  - **the alarm always stops.** At the missed cutoff the dose closes as Missed, so a dose that
+ *    can no longer be cleared cannot keep sounding through the night.
  */
 class DoseCoordinator(
     private val context: Context,
-    private val schedule: ScheduleRepository,
+    private val prescription: PrescriptionRepository,
     private val log: DoseLogRepository,
+    private val alarmStates: AlarmStateRepository,
+    private val medications: MedicationRepository,
+    private val signatures: SignatureRepository,
+    private val organizer: OrganizerRepository,
     private val settings: SettingsStore,
     private val alarms: AlarmScheduler,
     private val notifications: Notifications,
     private val presence: HomePresence,
-    private val relay: Relay,
+    private val alerts: AlertDispatcher,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
 
     // ------------------------------------------------------------------ scheduling
 
     /**
-     * Rebuild every alarm from the schedule. Called on boot, time change, timezone change, app
-     * update, after any schedule edit, and from the periodic sync worker as a safety net.
+     * Rebuild every alarm from the prescription. Called on boot, clock change, timezone change,
+     * app update, after any prescription edit, and from the maintenance worker as a safety net.
      */
     suspend fun rescheduleAll(now: Instant = Instant.now()) {
-        val role = settings.currentRole()
-        val current = settings.currentSettings()
-        val slots = schedule.slots()
+        val slots = prescription.slots()
+        val current = settings.current()
         val zoneId = zone()
 
-        when (role) {
-            Role.PATIENT -> {
-                closeOutStaleDoses(now)
-                for (slot in slots) {
-                    val next = DoseTimeline.nextOccurrence(slot, now, zoneId) ?: continue
-                    val eventId = DoseEvent.idFor(slot.id, next)
-                    alarms.scheduleDoseDue(eventId, slot.id, next, next)
-                }
-                // Re-arm doses that are already open, so a reboot mid-dose does not lose the
-                // repeating reminder.
-                for (event in log.openEvents()) {
-                    val slot = event.slotId?.let { schedule.slot(it) } ?: continue
-                    val scheduledAt = event.scheduledAt ?: continue
-                    when (event.status) {
-                        DoseStatus.WAITING_FOR_HOME -> {
-                            val deadline = event.hardDeadlineAt
-                                ?: DoseTimeline.hardDeadlineAt(slot, scheduledAt)
-                            if (deadline.isAfter(now)) {
-                                alarms.scheduleHardDeadline(event.id, slot.id, scheduledAt, deadline)
-                                notifications.showWaitingForHome(event.id, slot.label, deadline, zoneId)
-                                HomeMonitorService.start(context)
-                            } else {
-                                onHardDeadline(event.id, now)
-                            }
-                        }
-                        else -> {
-                            val delay = DoseTimeline.alertDelay(slot, current)
-                            val at = event.nextAlarmAt?.takeIf { it.isAfter(now) }
-                                ?: DoseTimeline.nextRepeatAfter(scheduledAt, delay, now)
-                            log.markDelayed(event.id, at)
-                            alarms.scheduleDoseDue(event.id, slot.id, scheduledAt, at)
-                        }
-                    }
-                }
-            }
+        closeOutOverdue(now)
 
-            Role.WATCHER -> {
-                for (slot in slots) {
-                    val delay = DoseTimeline.alertDelay(slot, current)
-                    // Both the dose that is currently open and the next one, so a reboot just
-                    // before T+delay still alerts.
-                    val candidates = listOfNotNull(
-                        DoseTimeline.previousOccurrence(slot, now, zoneId),
-                        DoseTimeline.nextOccurrence(slot, now, zoneId),
-                    )
-                    for (scheduledAt in candidates) {
-                        val alertAt = DoseTimeline.watcherAlertAt(scheduledAt, delay)
-                        if (alertAt.isBefore(now)) continue
-                        alarms.scheduleWatcherCheck(
-                            DoseEvent.idFor(slot.id, scheduledAt),
-                            slot.id,
-                            scheduledAt,
-                            alertAt,
-                        )
-                    }
-                }
-            }
-
-            Role.UNSET -> Unit
-        }
-    }
-
-    /** A dose that ran past its hard deadline and was never cleared closes as Missed. */
-    private suspend fun closeOutStaleDoses(now: Instant) {
-        val current = settings.currentSettings()
-        for (event in log.openEvents()) {
-            val slot = event.slotId?.let { schedule.slot(it) } ?: continue
-            val scheduledAt = event.scheduledAt ?: continue
-            val delay = DoseTimeline.alertDelay(slot, current)
-            val giveUpAt = DoseTimeline.hardDeadlineAt(slot, scheduledAt).plus(delay)
-            if (now.isAfter(giveUpAt) && event.status == DoseStatus.PENDING) {
-                log.markMissed(event.id, now)
-                alarms.cancelDose(event.id)
-                notifications.cancelDoseReminder(event.id)
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ patient alarms
-
-    /** T, and every alert delay after it until a photo clears the dose. */
-    suspend fun onDoseDue(eventId: String, slotId: String, scheduledAt: Instant, now: Instant = Instant.now()) {
-        val slot = schedule.slot(slotId) ?: return
-        val current = settings.currentSettings()
-        val delay = DoseTimeline.alertDelay(slot, current)
-
-        // Keep the chain alive: schedule this slot's next occurrence as soon as this one fires.
-        DoseTimeline.nextOccurrence(slot, now.plusSeconds(60), zone())?.let { next ->
+        for (slot in slots) {
+            val next = DoseTimeline.nextOccurrence(slot, now, zoneId) ?: continue
             alarms.scheduleDoseDue(DoseEvent.idFor(slot.id, next), slot.id, next, next)
         }
-        closeOutStaleDoses(now)
 
-        val event = log.ensurePending(slot, scheduledAt, delay, now)
-        if (event.status.isCleared) {
-            alarms.cancelDose(eventId)
-            notifications.cancelDoseReminder(eventId)
-            return
+        // Re-arm doses already in flight, so a reboot mid-dose does not lose the repeat.
+        for (state in alarmStates.open()) {
+            val slot = prescription.slot(state.slotId)
+            if (slot == null) {
+                alarmStates.clear(state.eventId)
+                continue
+            }
+            alarms.scheduleMissedCutoff(
+                state.eventId,
+                slot.id,
+                state.scheduledAt,
+                state.missedCutoffAt,
+            )
+            if (state.waitingForHome) {
+                notifications.showWaitingForHome(state.eventId, slot.name, state.missedCutoffAt, zoneId)
+                HomeMonitorService.start(context)
+                continue
+            }
+            val delay = current.alertDelay
+            val at = state.nextAlarmAt?.takeIf { it.isAfter(now) }
+                ?: DoseTimeline.nextRepeatAfter(state.scheduledAt, delay, now, state.missedCutoffAt)
+            if (at == null) {
+                closeAsMissed(slot, state, now)
+            } else {
+                alarmStates.put(state.copy(nextAlarmAt = at))
+                alarms.scheduleDoseDue(state.eventId, slot.id, state.scheduledAt, at)
+            }
         }
 
-        if (event.status == DoseStatus.WAITING_FOR_HOME) {
-            val deadline = event.hardDeadlineAt ?: DoseTimeline.hardDeadlineAt(slot, scheduledAt)
-            if (deadline.isAfter(now)) {
-                alarms.scheduleHardDeadline(eventId, slotId, scheduledAt, deadline)
-                notifications.showWaitingForHome(eventId, slot.label, deadline, zone())
+        scheduleDailyReminders(slots, current, now)
+    }
+
+    /** The refill pop-ups land a set time before the first dose of the day. */
+    private suspend fun scheduleDailyReminders(
+        slots: List<DoseSlot>,
+        current: AppSettings,
+        now: Instant,
+    ) {
+        val zoneId = zone()
+        val today = LocalDate.now(zoneId)
+        for (date in listOf(today, today.plusDays(1))) {
+            val first = DoseTimeline.firstDoseOf(slots, date, zoneId) ?: continue
+            val at = first.minus(Duration.ofMinutes(current.refillReminderLeadMinutes.toLong()))
+            if (at.isAfter(now)) {
+                alarms.scheduleDailyReminders(at)
                 return
             }
         }
+    }
 
-        notifications.showDoseReminder(
+    /** A dose whose cutoff has passed while the phone was off closes as Missed on wake-up. */
+    private suspend fun closeOutOverdue(now: Instant) {
+        for (state in alarmStates.open()) {
+            if (now.isBefore(state.missedCutoffAt)) continue
+            val slot = prescription.slot(state.slotId) ?: continue
+            closeAsMissed(slot, state, now)
+        }
+    }
+
+    // ------------------------------------------------------------------ the alarm
+
+    /** T, and every alert delay after it until a matching photo or the missed cutoff. */
+    suspend fun onDoseDue(
+        eventId: String,
+        slotId: String,
+        scheduledAt: Instant,
+        now: Instant = Instant.now(),
+    ) {
+        val slot = prescription.slot(slotId) ?: return
+        val slots = prescription.slots()
+        val current = settings.current()
+        val zoneId = zone()
+
+        // Keep the chain alive: schedule this dose time's next occurrence as soon as it fires.
+        DoseTimeline.nextOccurrence(slot, now.plusSeconds(60), zoneId)?.let { next ->
+            alarms.scheduleDoseDue(DoseEvent.idFor(slot.id, next), slot.id, next, next)
+        }
+        closeOutOverdue(now)
+
+        if (log.event(eventId) != null) {
+            alarms.cancelDose(eventId)
+            notifications.cancelDoseAlarm(eventId)
+            alarmStates.clear(eventId)
+            return
+        }
+
+        val cutoff = DoseTimeline.missedCutoffAt(slots, scheduledAt, zoneId, current)
+        val state = alarmStates.ensure(
             eventId = eventId,
-            slotLabel = slot.label,
-            pillCount = slot.pillCount,
+            slotId = slotId,
+            scheduledAt = scheduledAt,
+            missedCutoffAt = cutoff,
+            nextAlarmAt = now,
+        )
+        alarms.scheduleMissedCutoff(eventId, slotId, scheduledAt, cutoff)
+
+        if (!now.isBefore(cutoff)) {
+            closeAsMissed(slot, state, now)
+            return
+        }
+
+        if (state.waitingForHome) {
+            notifications.showWaitingForHome(eventId, slot.name, cutoff, zoneId)
+            return
+        }
+
+        val expectation = expectationFor(slot, scheduledAt)
+        notifications.showDoseAlarm(
+            eventId = eventId,
+            doseName = slot.name,
+            pillCount = expectation.totalCount,
             scheduledAt = scheduledAt,
             awayFromHome = presence.isAwayFromHome(),
             fullScreen = current.fullScreenAlarm,
         )
 
-        val nextAlarm = now.plus(delay)
-        log.markDelayed(eventId, nextAlarm)
-        alarms.scheduleDoseDue(eventId, slotId, scheduledAt, nextAlarm)
+        // The late text goes out the first time the alarm repeats, which is T+delay -- or
+        // arrival+delay for a dose that was held until she got home.
+        val lateFrom = state.homeArrivalAt ?: scheduledAt
+        val lateDueAt = lateFrom.plus(current.alertDelay)
+        var updated = state
+        if (!state.lateTextSent && !now.isBefore(lateDueAt)) {
+            alerts.send(
+                AlertComposer.doseLate(
+                    scheduledAt = scheduledAt,
+                    late = DoseTimeline.lateness(lateFrom, now),
+                    zone = zoneId,
+                ),
+            )
+            updated = updated.copy(lateTextSent = true)
+        }
+
+        val nextAlarm = DoseTimeline.nextRepeatAfter(scheduledAt, current.alertDelay, now, cutoff)
+        alarmStates.put(updated.copy(nextAlarmAt = nextAlarm))
+        if (nextAlarm != null) {
+            alarms.scheduleDoseDue(eventId, slotId, scheduledAt, nextAlarm)
+        }
+
+        // "Shows again at each dose that day" for an unverified organizer fill.
+        maybeShowFillReminder(LocalDate.now(zoneId))
     }
 
-    /** "Delay": quiet for one alert delay, then it sounds again. Repeatable. */
+    /** Quiet for one alert delay, then it sounds again. Repeatable until the cutoff. */
     suspend fun onDelay(eventId: String, now: Instant = Instant.now()) {
-        val event = log.event(eventId) ?: return
-        if (event.status.isCleared) return
-        val slot = event.slotId?.let { schedule.slot(it) } ?: return
-        val delay = DoseTimeline.alertDelay(slot, settings.currentSettings())
-        val nextAlarm = now.plus(delay)
-        log.markDelayed(eventId, nextAlarm)
-        alarms.scheduleDoseDue(eventId, slot.id, event.scheduledAt ?: now, nextAlarm)
-        notifications.showDoseReminder(
+        val state = alarmStates.get(eventId) ?: return
+        val slot = prescription.slot(state.slotId) ?: return
+        val current = settings.current()
+        val at = now.plus(current.alertDelay).takeIf { it.isBefore(state.missedCutoffAt) }
+        if (at == null) {
+            closeAsMissed(slot, state, now)
+            return
+        }
+        alarmStates.put(state.copy(delays = state.delays + 1, nextAlarmAt = at))
+        alarms.scheduleDoseDue(eventId, slot.id, state.scheduledAt, at)
+        val expectation = expectationFor(slot, state.scheduledAt)
+        notifications.showDoseAlarm(
             eventId = eventId,
-            slotLabel = slot.label,
-            pillCount = slot.pillCount,
-            scheduledAt = event.scheduledAt ?: now,
+            doseName = slot.name,
+            pillCount = expectation.totalCount,
+            scheduledAt = state.scheduledAt,
             awayFromHome = presence.isAwayFromHome(),
             fullScreen = false,
             silent = true,
@@ -195,301 +241,298 @@ class DoseCoordinator(
     }
 
     /**
-     * "Take at home": holds the alarm until she gets home, with a hard deadline so it cannot
-     * hold forever. The watcher's alert moves to arrival + delay, or the deadline.
+     * Holds the alarm until she gets home. The late text moves to arrival + delay; the missed
+     * cutoff still applies, so this cannot hold a dose open forever.
      */
     suspend fun onTakeAtHome(eventId: String, now: Instant = Instant.now()) {
-        val event = log.event(eventId) ?: return
-        if (event.status.isCleared) return
-        val slot = event.slotId?.let { schedule.slot(it) } ?: return
-        val scheduledAt = event.scheduledAt ?: now
-        val deadline = DoseTimeline.hardDeadlineAt(slot, scheduledAt)
-        log.markWaitingForHome(eventId, deadline)
-        alarms.scheduleHardDeadline(eventId, slot.id, scheduledAt, deadline)
-        notifications.showWaitingForHome(eventId, slot.label, deadline, zone())
+        val state = alarmStates.get(eventId) ?: return
+        val slot = prescription.slot(state.slotId) ?: return
+        alarmStates.put(state.copy(waitingForHome = true, nextAlarmAt = null))
+        alarms.cancelRepeat(eventId)
+        alarms.scheduleMissedCutoff(eventId, slot.id, state.scheduledAt, state.missedCutoffAt)
+        notifications.showWaitingForHome(eventId, slot.name, state.missedCutoffAt, zone())
         HomeMonitorService.start(context)
     }
 
-    /** Wi-Fi, geofence or the manual "I'm home" button. */
+    /** Wi-Fi, geofence, Bluetooth or the manual "I'm home" button. */
     suspend fun onHomeArrival(now: Instant = Instant.now()) {
-        val waiting = log.openEvents().filter { it.status == DoseStatus.WAITING_FOR_HOME }
+        val waiting = alarmStates.waitingForHome()
         if (waiting.isEmpty()) {
             HomeMonitorService.stop(context)
             return
         }
-        val current = settings.currentSettings()
-        for (event in waiting) {
-            val slot = event.slotId?.let { schedule.slot(it) } ?: continue
-            val scheduledAt = event.scheduledAt ?: now
-            log.markHomeArrival(event.id, now, now)
-            notifications.showDoseReminder(
-                eventId = event.id,
-                slotLabel = slot.label,
-                pillCount = slot.pillCount,
-                scheduledAt = scheduledAt,
+        val current = settings.current()
+        for (state in waiting) {
+            val slot = prescription.slot(state.slotId) ?: continue
+            if (!now.isBefore(state.missedCutoffAt)) {
+                closeAsMissed(slot, state, now)
+                continue
+            }
+            alarmStates.put(
+                state.copy(
+                    waitingForHome = false,
+                    homeArrivalAt = now,
+                    nextAlarmAt = now,
+                ),
+            )
+            val expectation = expectationFor(slot, state.scheduledAt)
+            notifications.showDoseAlarm(
+                eventId = state.eventId,
+                doseName = slot.name,
+                pillCount = expectation.totalCount,
+                scheduledAt = state.scheduledAt,
                 awayFromHome = false,
                 fullScreen = current.fullScreenAlarm,
             )
-            val delay = DoseTimeline.alertDelay(slot, current)
-            alarms.scheduleDoseDue(event.id, slot.id, scheduledAt, now.plus(delay))
+            val at = now.plus(current.alertDelay).takeIf { it.isBefore(state.missedCutoffAt) }
+            if (at != null) alarms.scheduleDoseDue(state.eventId, slot.id, state.scheduledAt, at)
         }
         HomeMonitorService.stop(context)
     }
 
-    /** She never got home. The reminder sounds anyway and the dose stays open. */
-    suspend fun onHardDeadline(eventId: String, now: Instant = Instant.now()) {
-        val event = log.event(eventId) ?: return
-        if (event.status.isCleared) return
-        val slot = event.slotId?.let { schedule.slot(it) } ?: return
-        val current = settings.currentSettings()
-        val scheduledAt = event.scheduledAt ?: now
-        log.markHomeArrival(event.id, event.homeArrivalAt ?: now, now)
-        notifications.showDoseReminder(
-            eventId = eventId,
-            slotLabel = slot.label,
-            pillCount = slot.pillCount,
-            scheduledAt = scheduledAt,
-            awayFromHome = false,
-            fullScreen = current.fullScreenAlarm,
-        )
-        val delay = DoseTimeline.alertDelay(slot, current)
-        alarms.scheduleDoseDue(eventId, slot.id, scheduledAt, now.plus(delay))
-        HomeMonitorService.stop(context)
+    /** The alarm stops here. The dose closes as Missed and the SMS list is told. */
+    suspend fun onMissedCutoff(eventId: String, now: Instant = Instant.now()) {
+        val state = alarmStates.get(eventId) ?: return
+        val slot = prescription.slot(state.slotId) ?: return
+        closeAsMissed(slot, state, now)
+    }
+
+    private suspend fun closeAsMissed(slot: DoseSlot, state: AlarmState, now: Instant) {
+        val expectation = expectationFor(slot, state.scheduledAt)
+        // Only this dose's own medicines are logged here. Anything it inherited from an earlier
+        // missed dose stays on that dose's row.
+        val lines = expectation.lines
+            .filter { it.carriedFrom == null }
+            .map { DoseLine(medId = it.medId, prescribed = it.count, taken = 0) }
+        log.closeMissed(slot, state.scheduledAt, lines, now)
+        alarms.cancelDose(state.eventId)
+        notifications.cancelDoseAlarm(state.eventId)
+        alarmStates.clear(state.eventId)
+        HomeMonitorService.stopIfIdle(context, alarmStates.waitingForHome())
+        alerts.send(AlertComposer.doseMissed(state.scheduledAt, zone()))
     }
 
     // ------------------------------------------------------------------ clearing a dose
 
     /**
-     * A photo cleared the dose. This is the only path that closes one.
+     * A matching photo. The only path that logs a dose as Taken.
      *
-     * @return the logged event, so the Result screen can show what went into the log.
+     * @param descriptor the whole-dose descriptor, folded into this dose time's signature
      */
-    suspend fun clearWithPhoto(
-        eventId: String,
-        status: DoseStatus,
-        photoUri: String?,
-        matchDetail: List<PillMatchDetail>,
-        reason: OverrideReason? = null,
-        reasonNote: String? = null,
+    suspend fun onPhotoMatched(
+        expectation: ExpectedDose.Expectation,
+        descriptor: FloatArray?,
         now: Instant = Instant.now(),
-    ): DoseEvent? {
-        val cleared = log.logCleared(
-            eventId = eventId,
-            status = status,
-            photoUri = photoUri,
-            matchDetail = matchDetail,
-            reason = reason,
-            reasonNote = reasonNote,
-            now = now,
-        ) ?: return null
-        alarms.cancelDose(eventId)
-        notifications.cancelDoseReminder(eventId)
-        HomeMonitorService.stopIfIdle(context, log.openEvents())
-
-        // An Override or Unverified dose alerts her phone too, so she sees what the watcher
-        // was told.
-        if (status.alertsWatcher) {
-            val slot = cleared.slotId?.let { schedule.slot(it) }
-            val summary = summarizeMismatch(matchDetail) ?: "could not be verified"
-            notifications.showFollowUp(
-                eventId = eventId,
-                title = "${slot?.label ?: "Dose"} logged as ${status.name.lowercase()}",
-                text = buildString {
-                    append(summary)
-                    reason?.let { append(". Reason: ${it.label}") }
-                },
-            )
-        }
-        return cleared
+    ): DoseEvent {
+        val taken = expectation.lines.associate { it.medId to it.count }
+        return closeWithPhoto(expectation, taken, descriptor, partial = false, now = now)
     }
 
-    // ------------------------------------------------------------------ watcher alarms
+    /**
+     * "Log partial dose": everything found was correct, something was missing, and she chose to
+     * log it. The one case where a dose closes without a complete match.
+     */
+    suspend fun onLogPartial(
+        expectation: ExpectedDose.Expectation,
+        comparison: PillMatcher.Comparison,
+        now: Instant = Instant.now(),
+    ): DoseEvent = closeWithPhoto(
+        expectation = expectation,
+        taken = comparison.takenCounts,
+        descriptor = null,
+        partial = true,
+        now = now,
+    )
+
+    private suspend fun closeWithPhoto(
+        expectation: ExpectedDose.Expectation,
+        taken: Map<String, Int>,
+        descriptor: FloatArray?,
+        partial: Boolean,
+        now: Instant,
+    ): DoseEvent {
+        val slot = expectation.slot
+        val eventId = DoseEvent.idFor(slot.id, expectation.scheduledAt)
+        val state = alarmStates.get(eventId)
+        val zoneId = zone()
+
+        val distribution = ExpectedDose.distribute(expectation, taken, now)
+        val event = log.close(slot, expectation.scheduledAt, distribution.own, now)
+
+        // A carried-over medicine is credited to the dose it was missed on, with the time it was
+        // actually taken -- that is where a doctor expects to find it.
+        if (distribution.carried.isNotEmpty()) {
+            expectation.carriedFromEvent?.let { missed ->
+                log.creditCarriedOver(missed.id, distribution.carried)
+            }
+        }
+
+        alarms.cancelDose(eventId)
+        notifications.cancelDoseAlarm(eventId)
+        alarmStates.clear(eventId)
+        HomeMonitorService.stopIfIdle(context, alarmStates.waitingForHome())
+
+        if (!partial && descriptor != null) {
+            runCatching { signatures.fold(slot.id, descriptor) }
+                .onFailure { Log.w(TAG, "signature update failed", it) }
+        }
+
+        decrementCounts(slot, taken)
+
+        if (partial) {
+            val expectedCounts = expectation.lines.associate { it.medId to it.count }
+            alerts.send(
+                AlertComposer.partialDose(
+                    scheduledAt = expectation.scheduledAt,
+                    notTaken = CheckMessages.notTakenList(
+                        expectedCounts = expectedCounts,
+                        takenCounts = taken,
+                        namesById = expectation.lines.associate { it.medId to it.name },
+                    ),
+                    zone = zoneId,
+                ),
+            )
+        }
+        // The two alert types are independent and each can be switched off per recipient, so a
+        // partial logged after the late text legitimately produces both.
+        if (state?.lateTextSent == true) {
+            alerts.send(AlertComposer.takenLate(expectation.scheduledAt, now, zoneId))
+        }
+        return event
+    }
 
     /**
-     * His phone's own T+delay timer. It checks the local cache, then Firestore once, and only
-     * then alerts -- so a dead, off or offline patient phone still produces an alert.
+     * Pills leave the bottle at a verified organizer fill, so a dose whose compartment is in the
+     * organizer must not also decrement -- that would count every pill twice.
      */
-    suspend fun onWatcherCheck(
-        eventId: String,
-        slotId: String,
-        scheduledAt: Instant,
-        escalation: Boolean,
+    private suspend fun decrementCounts(slot: DoseSlot, taken: Map<String, Int>) {
+        val layout = organizer.current()
+        val managedByOrganizer = layout?.enabled == true &&
+            layout.compartments.any { it.slotId == slot.id }
+        if (managedByOrganizer) return
+        taken.forEach { (medId, count) ->
+            if (count > 0) medications.decrementCount(medId, count)
+        }
+    }
+
+    /**
+     * Two wrong-medicine photos in a row on one dose. Image quality and missing medicines do not
+     * count: this is for extra, wrong or unknown pills.
+     */
+    suspend fun onWrongMedicinePhoto(
+        expectation: ExpectedDose.Expectation,
+        comparison: PillMatcher.Comparison,
         now: Instant = Instant.now(),
     ) {
-        val slot = schedule.slot(slotId) ?: return
-        val current = settings.currentSettings()
-        val delay = DoseTimeline.alertDelay(slot, current)
+        val eventId = DoseEvent.idFor(expectation.slot.id, expectation.scheduledAt)
+        val state = alarmStates.get(eventId) ?: return
+        val count = state.wrongPhotoCount + 1
+        alarmStates.put(state.copy(wrongPhotoCount = count))
+        if (count != WRONG_PHOTO_TEXT_AT) return
 
-        // Keep his chain alive too.
-        DoseTimeline.nextOccurrence(slot, now.plusSeconds(60), zone())?.let { next ->
-            alarms.scheduleWatcherCheck(
-                DoseEvent.idFor(slot.id, next),
-                slot.id,
-                next,
-                DoseTimeline.watcherAlertAt(next, delay),
-            )
-        }
-
-        var cached = log.event(eventId)
-        var reachedRelay = false
-        if (cached == null || !cached.status.isCleared) {
-            reachedRelay = pullWatcherUpdates(scheduledAt.minus(Duration.ofHours(2)))
-            cached = log.event(eventId)
-        }
-
-        if (cached?.status?.isCleared == true) {
-            notifications.cancelLateAlert(eventId)
-            return
-        }
-
-        if (cached?.status == DoseStatus.WAITING_FOR_HOME) {
-            // Her location never leaves her phone; he gets status and a due time.
-            val deadline = cached.hardDeadlineAt ?: DoseTimeline.hardDeadlineAt(slot, scheduledAt)
-            val arrivalBased = cached.homeArrivalAt?.plus(delay)
-            val nextCheck = listOfNotNull(arrivalBased, deadline).min()
-            notifications.showStatus(
-                key = eventId,
-                title = "Waiting until home",
-                text = "${slot.label} dose due by ${formatTime(nextCheck)}",
-            )
-            if (nextCheck.isAfter(now)) {
-                alarms.scheduleWatcherCheck(eventId, slotId, scheduledAt, nextCheck)
-                return
-            }
-        }
-
-        notifications.showLateAlert(
-            eventId = eventId,
-            slotLabel = slot.label,
-            scheduledAt = scheduledAt,
-            late = DoseTimeline.lateness(scheduledAt, now),
-            noConfirmationReceived = !reachedRelay && cached == null,
-            zone = zone(),
+        val saw = comparison.tallies
+            .filter { it.verdict == PillMatcher.Verdict.WRONG }
+            .mapNotNull { it.medId }
+            .mapNotNull { medications.medication(it)?.display }
+        val unknown = comparison.tallies.any { it.verdict == PillMatcher.Verdict.UNKNOWN }
+        alerts.send(
+            AlertComposer.wrongTwice(
+                scheduledAt = expectation.scheduledAt,
+                expected = expectation.lines.map { it.name },
+                saw = if (saw.isEmpty() && unknown) listOf("an unknown pill") else saw,
+                zone = zone(),
+            ),
+            now,
         )
-
-        if (!escalation && current.escalateSecondAlert) {
-            alarms.scheduleWatcherCheck(
-                eventId = eventId,
-                slotId = slotId,
-                scheduledAt = scheduledAt,
-                at = DoseTimeline.watcherEscalationAt(scheduledAt, delay),
-                escalation = true,
-            )
-        }
     }
 
     /**
-     * Pull the relay into the local cache. Returns true if the relay answered at all, which is
-     * what separates "late" from "no confirmation received".
+     * Android 14+ lets an ongoing notification be swiped away. Put it straight back: a matching
+     * photo is the only thing that clears a dose.
      */
-    suspend fun pullWatcherUpdates(since: Instant): Boolean {
-        val householdId = settings.currentHouseholdId() ?: return false
-        if (!relay.isConfigured) return false
-        val documents = runCatching { relay.fetchEventsOnce(householdId, since.toEpochMilli()) }
-            .onFailure { Log.w(TAG, "watcher pull failed", it) }
-            .getOrNull() ?: return false
-        documents.forEach { applyRelayEvent(it) }
-        return true
-    }
-
-    /** Mirror one relayed event into the local log, and follow up if he was already alerted. */
-    suspend fun applyRelayEvent(document: Map<String, Any?>) {
-        val id = document["id"] as? String ?: return
-        val statusName = document["status"] as? String ?: return
-        val status = runCatching { DoseStatus.valueOf(statusName) }.getOrNull() ?: return
-        val scheduledAt = (document["scheduledAt"] as? Number)?.toLong()
-        val loggedAt = (document["loggedAt"] as? Number)?.toLong()
-        val previous = log.event(id)
-
-        log.applyMirroredEvent(
-            DoseEvent(
-                id = id,
-                slotId = document["slotId"] as? String,
-                scheduledAt = scheduledAt?.let(Instant::ofEpochMilli),
-                status = status,
-                loggedAt = loggedAt?.let(Instant::ofEpochMilli),
-                serverTime = (document["serverTime"] as? Number)?.toLong()
-                    ?.let(Instant::ofEpochMilli),
-                deviceTime = (document["deviceTime"] as? Number)?.toLong()
-                    ?.let(Instant::ofEpochMilli),
-                hardDeadlineAt = (document["hardDeadlineAt"] as? Number)?.toLong()
-                    ?.let(Instant::ofEpochMilli),
-                homeArrivalAt = (document["homeArrivalAt"] as? Number)?.toLong()
-                    ?.let(Instant::ofEpochMilli),
-                reason = OverrideReason.fromName(document["reason"] as? String),
-                reasonNote = document["reasonNote"] as? String,
-            ),
-        )
-
-        if (settings.currentRole() != Role.WATCHER) return
-
-        val lateMinutes = (document["lateMinutes"] as? Number)?.toLong() ?: 0L
-        val summary = document["summary"] as? String
-
-        if (status.isCleared && previous?.status?.isCleared != true) {
-            notifications.cancelLateAlert(id)
-            // Follow-up only when he was told about it: a late dose, an override, or an
-            // unverified one.
-            val delayMinutes = settings.currentSettings().alertDelayMinutes.toLong()
-            when {
-                status.alertsWatcher -> notifications.showFollowUp(
-                    eventId = id,
-                    title = "${formatTimeMillis(scheduledAt)} pills ${status.name.lowercase()}",
-                    text = buildString {
-                        summary?.let { append("$it. ") }
-                        (document["reason"] as? String)?.let {
-                            append("Reason: ${OverrideReason.fromName(it)?.label ?: it}")
-                        }
-                    }.trim().ifBlank { "Logged without a clean match." },
-                )
-
-                lateMinutes >= delayMinutes -> notifications.showFollowUp(
-                    eventId = id,
-                    title = "Taken late",
-                    text = "${formatTimeMillis(scheduledAt)} dose logged at " +
-                        formatTimeMillis(loggedAt),
-                )
-            }
-        }
-    }
-
-    suspend fun applyRelaySlots(slots: List<DoseSlot>) {
-        schedule.applyMirroredSlots(slots)
-        rescheduleAll()
-    }
-
-    /** Repost the ongoing reminder: Android 14+ lets it be swiped away, we put it straight back. */
     suspend fun onRepostRequested(eventId: String, now: Instant = Instant.now()) {
-        val event = log.event(eventId) ?: return
-        if (event.status.isCleared) return
-        val slot = event.slotId?.let { schedule.slot(it) } ?: return
-        if (event.status == DoseStatus.WAITING_FOR_HOME) {
-            notifications.showWaitingForHome(
-                eventId,
-                slot.label,
-                event.hardDeadlineAt ?: DoseTimeline.hardDeadlineAt(slot, event.scheduledAt ?: now),
-                zone(),
-            )
+        val state = alarmStates.get(eventId) ?: return
+        val slot = prescription.slot(state.slotId) ?: return
+        if (state.waitingForHome) {
+            notifications.showWaitingForHome(eventId, slot.name, state.missedCutoffAt, zone())
             return
         }
-        notifications.showDoseReminder(
+        val expectation = expectationFor(slot, state.scheduledAt)
+        notifications.showDoseAlarm(
             eventId = eventId,
-            slotLabel = slot.label,
-            pillCount = slot.pillCount,
-            scheduledAt = event.scheduledAt ?: now,
+            doseName = slot.name,
+            pillCount = expectation.totalCount,
+            scheduledAt = state.scheduledAt,
             awayFromHome = presence.isAwayFromHome(),
             fullScreen = false,
             silent = true,
         )
     }
 
-    private fun formatTime(instant: Instant): String =
-        java.time.format.DateTimeFormatter.ofPattern("h:mm a").format(instant.atZone(zone()))
+    // ------------------------------------------------------------------ expectations
 
-    private fun formatTimeMillis(millis: Long?): String =
-        millis?.let { formatTime(Instant.ofEpochMilli(it)) } ?: "the"
+    /** What the camera should see for this dose, including anything carried over. */
+    suspend fun expectationFor(slot: DoseSlot, scheduledAt: Instant): ExpectedDose.Expectation {
+        val previous = log.mostRecentBefore(scheduledAt)
+        return ExpectedDose.compute(
+            slot = slot,
+            scheduledAt = scheduledAt,
+            medications = medications.byId(),
+            previousEvent = previous,
+        )
+    }
+
+    /** The dose a photo taken now belongs to, or null if nothing is open. */
+    suspend fun openDose(now: Instant = Instant.now()): Pair<DoseSlot, Instant>? =
+        DoseTimeline.doseForPhoto(
+            slots = prescription.slots(),
+            now = now,
+            zone = zone(),
+            settings = settings.current(),
+            closedIds = log.closedIds(),
+        )
+
+    // ------------------------------------------------------------------ daily reminders
+
+    /**
+     * Fires a set time before the first dose of the day: the pharmacy refill pop-up and text,
+     * and the organizer fill reminder.
+     */
+    suspend fun onDailyReminders(now: Instant = Instant.now()) {
+        val zoneId = zone()
+        val today = LocalDate.now(zoneId)
+        maybeShowFillReminder(today)
+        checkPharmacyRefills(today)
+        scheduleDailyReminders(prescription.slots(), settings.current(), now)
+    }
+
+    suspend fun checkPharmacyRefills(today: LocalDate) {
+        val types = medications.byId().mapValues { it.value.type }
+        val daily = prescription.dailyUnitsByMed { medId ->
+            types[medId] ?: MedicineType.PILL
+        }
+        for (due in medications.refillsDue(daily, today)) {
+            notifications.showPharmacyRefill(due.medication.display, due.daysLeft)
+            alerts.send(AlertComposer.pharmacyRefill(due.medication.display, due.daysLeft))
+            medications.markRefillPrompted(due.medication.id, today)
+        }
+    }
+
+    /** No text for this one: the box is hers to fill, and the SMS list cannot help. */
+    suspend fun maybeShowFillReminder(today: LocalDate) {
+        if (!organizer.fillDue(today) && !organizer.earlyNoticeDue(today)) return
+        notifications.showFillReminder(organizer.earlyNoticeDue(today) && !organizer.fillDue(today))
+        organizer.markReminded(today)
+    }
+
+    /** A fresh setup -- cleared data or a reinstall -- tells the SMS list once. */
+    suspend fun announceResetIfFresh() {
+        if (!settings.markResetTextSent()) return
+        alerts.send(AlertComposer.appReset())
+    }
 
     private companion object {
         const val TAG = "DoseCoordinator"
+        const val WRONG_PHOTO_TEXT_AT = 2
     }
 }

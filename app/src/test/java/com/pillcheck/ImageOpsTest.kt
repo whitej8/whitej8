@@ -46,13 +46,20 @@ class ImageOpsTest {
     }
 
     @Test
-    fun `skin mask accepts palm tones and rejects a white tablet`() {
-        val palm = ImageOps.skinMask(intArrayOf(argb(222, 170, 140)))
-        val tablet = ImageOps.skinMask(intArrayOf(argb(245, 245, 245)))
-        val blue = ImageOps.skinMask(intArrayOf(argb(30, 60, 200)))
-        assertTrue(palm[0])
-        assertTrue(!tablet[0])
-        assertTrue(!blue[0])
+    fun `dominant lab finds the surface, not the medicines on it`() {
+        // A mostly-skin frame with a few white tablets: the surface must win.
+        val pixels = IntArray(400) { if (it < 24) argb(248, 248, 248) else argb(222, 170, 140) }
+        val background = ImageOps.dominantLab(pixels)
+        val skin = ImageOps.rgbToLab(222, 170, 140)
+        val tablet = ImageOps.rgbToLab(248, 248, 248)
+        assertTrue(ImageOps.deltaE(background, skin) < 4f)
+        assertTrue(ImageOps.deltaE(background, tablet) > 18f)
+    }
+
+    @Test
+    fun `delta e is zero for a colour against itself`() {
+        val lab = ImageOps.rgbToLab(200, 120, 90)
+        assertEquals(0f, ImageOps.deltaE(lab, lab), 0.0001f)
     }
 
     @Test

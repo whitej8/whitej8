@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,85 +15,68 @@ import com.pillcheck.MainActivity
 import com.pillcheck.R
 import com.pillcheck.alarm.FullScreenAlarmActivity
 import com.pillcheck.alarm.NotificationActionReceiver
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 /**
- * All user-visible alerting. Three channels:
+ * Two channels: the dose alarm, and the quieter pop-ups (pharmacy refill, organizer fill,
+ * updates, home monitoring).
  *
- *  - reminder: her dose reminder. Ongoing, high importance, re-sounds every alert delay.
- *  - alerts:   his late alerts. High importance.
- *  - status:   quiet notices (pairing, schedule changes, home monitoring).
- *
- * Android 14 lets the user swipe an ongoing notification away, so the reminder carries a
- * deleteIntent that re-posts it at once. Only a pill photo actually clears it.
+ * The dose alarm is an ongoing high-priority notification with no dismiss action. Android 14
+ * lets an ongoing notification be swiped away, so it carries a `deleteIntent` that re-posts it
+ * at once -- a matching photo is the only thing that clears it.
  */
 class Notifications(private val context: Context) {
 
     private val manager = NotificationManagerCompat.from(context)
 
     fun ensureChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val reminder = NotificationChannel(
-            CHANNEL_REMINDER,
-            context.getString(R.string.channel_reminder_name),
+        val alarm = NotificationChannel(
+            CHANNEL_ALARM,
+            context.getString(R.string.channel_alarm_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = context.getString(R.string.channel_reminder_desc)
+            description = context.getString(R.string.channel_alarm_desc)
             enableVibration(true)
-            setBypassDnd(false) // the phone's owner decides; we do not force it
+            // Do Not Disturb bypass is the phone owner's own setting; we do not force it.
+            setBypassDnd(false)
         }
-        val alerts = NotificationChannel(
-            CHANNEL_ALERTS,
-            context.getString(R.string.channel_alerts_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = context.getString(R.string.channel_alerts_desc)
-            enableVibration(true)
-        }
-        val status = NotificationChannel(
-            CHANNEL_STATUS,
-            context.getString(R.string.channel_status_name),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply { description = context.getString(R.string.channel_status_desc) }
+        val reminders = NotificationChannel(
+            CHANNEL_REMINDERS,
+            context.getString(R.string.channel_reminders_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply { description = context.getString(R.string.channel_reminders_desc) }
 
-        manager.createNotificationChannels(listOf(reminder, alerts, status))
+        manager.createNotificationChannels(listOf(alarm, reminders))
     }
 
     val canPost: Boolean
-        get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        get() = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
     /**
-     * The dose reminder. [awayFromHome] decides whether "Take at home" is offered, per spec:
-     * it is shown only when she is away.
+     * "9:00 AM: take 4 pills", with Take now / Delay / Take at home. Take at home appears only
+     * when she is away, because offering it at home would be a button that does nothing.
      */
-    fun showDoseReminder(
+    fun showDoseAlarm(
         eventId: String,
-        slotLabel: String,
+        doseName: String,
         pillCount: Int,
         scheduledAt: Instant,
         awayFromHome: Boolean,
         fullScreen: Boolean,
-        /** True during a Delay window: still on screen, but quiet until it sounds again. */
         silent: Boolean = false,
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
-        val time = TIME_FORMAT.format(scheduledAt.atZone(zone))
-        val title = if (pillCount > 0) "Take pills: $pillCount pills" else "Take pills"
-        val body = buildString {
-            append("$time dose")
-            if (slotLabel.isNotBlank()) append(" · $slotLabel")
-        }
+        val time = TIME.format(scheduledAt.atZone(zone))
+        val title = if (pillCount > 0) "$time: take $pillCount pills" else "$time: take your dose"
+        val body = context.getString(R.string.proof_note)
 
-        val builder = baseReminder(eventId)
+        val builder = baseAlarm(eventId)
             .setContentTitle(title)
             .setContentText(body)
-            .setSubText(context.getString(R.string.limit_note))
             .setSilent(silent)
             .addAction(
                 0,
@@ -106,7 +88,6 @@ class Notifications(private val context: Context) {
                 context.getString(R.string.action_delay),
                 actionIntent(NotificationActionReceiver.ACTION_DELAY, eventId),
             )
-
         if (awayFromHome) {
             builder.addAction(
                 0,
@@ -114,24 +95,22 @@ class Notifications(private val context: Context) {
                 actionIntent(NotificationActionReceiver.ACTION_TAKE_AT_HOME, eventId),
             )
         }
-
         if (fullScreen) {
             builder.setFullScreenIntent(fullScreenIntent(eventId, title, body), true)
         }
-
         post(notificationId(eventId), builder.build())
     }
 
-    /** Held by "Take at home": no sound until she arrives, but still visibly open. */
+    /** Held by Take at home: visible and open, but quiet until she arrives. */
     fun showWaitingForHome(
         eventId: String,
-        slotLabel: String,
+        doseName: String,
         dueBy: Instant,
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
-        val builder = baseReminder(eventId)
-            .setContentTitle("Waiting until home")
-            .setContentText("$slotLabel dose due by ${TIME_FORMAT.format(dueBy.atZone(zone))}")
+        val builder = baseAlarm(eventId)
+            .setContentTitle("Waiting until you're home")
+            .setContentText("$doseName due by ${TIME.format(dueBy.atZone(zone))}")
             .setSilent(true)
             .addAction(
                 0,
@@ -146,96 +125,61 @@ class Notifications(private val context: Context) {
         post(notificationId(eventId), builder.build())
     }
 
-    fun cancelDoseReminder(eventId: String) = manager.cancel(notificationId(eventId))
+    fun cancelDoseAlarm(eventId: String) = manager.cancel(notificationId(eventId))
 
-    // ---------------------------------------------------------------- watcher phone
-
-    /** "9:00 AM pills not taken, 30 min late". Driven by his own timer, not by her phone. */
-    fun showLateAlert(
-        eventId: String,
-        slotLabel: String,
-        scheduledAt: Instant,
-        late: Duration,
-        noConfirmationReceived: Boolean,
-        zone: ZoneId = ZoneId.systemDefault(),
-    ) {
-        val time = TIME_FORMAT.format(scheduledAt.atZone(zone))
-        val text = if (noConfirmationReceived) {
-            "No confirmation received"
-        } else {
-            "${late.toMinutes()} min late"
-        }
-        val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+    /** "Time for a pharmacy refill: Med A (7 days left)", one Dismiss button. */
+    fun showPharmacyRefill(medicine: String, daysLeft: Int) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_pill)
-            .setContentTitle("$time pills not taken")
-            .setContentText(text)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentTitle("Time for a pharmacy refill")
+            .setContentText("$medicine ($daysLeft days left)")
             .setAutoCancel(true)
-            .setContentIntent(openApp(eventId))
-        if (slotLabel.isNotBlank()) builder.setSubText(slotLabel)
-        post(notificationId("late-$eventId"), builder.build())
+            .setContentIntent(openApp("refill-$medicine"))
+            .addAction(0, context.getString(R.string.action_dismiss), dismissIntent("refill-$medicine"))
+        post(notificationId("refill-$medicine"), builder.build())
     }
 
-    /** "Taken late, 9:47 AM" once the dose finally clears. */
-    fun showFollowUp(
-        eventId: String,
-        title: String,
-        text: String,
-    ) {
-        val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+    /** "Time to refill your pill organizer", with Fill now and Dismiss. */
+    fun showFillReminder(earlyNotice: Boolean) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_pill)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(openApp(eventId))
-        post(notificationId("followup-$eventId"), builder.build())
-    }
-
-    fun cancelLateAlert(eventId: String) = manager.cancel(notificationId("late-$eventId"))
-
-    /**
-     * "Staying here? Use as home until Sunday." One tap saves the Wi-Fi name and a pin; at most
-     * one of these per day.
-     */
-    fun showTripPrompt(ssid: String, until: Instant, zone: ZoneId = ZoneId.systemDefault()) {
-        val untilLabel = DAY_FORMAT.format(until.atZone(zone))
-        val builder = NotificationCompat.Builder(context, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_pill)
-            .setContentTitle("Staying here?")
-            .setContentText("Use \"$ssid\" as home until $untilLabel")
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(openApp("trip-$ssid"))
-            .addAction(
-                0,
-                "Use as home",
-                tripIntent(NotificationActionReceiver.ACTION_SET_TRIP_HOME, ssid),
+            .setContentTitle("Time to refill your pill organizer")
+            .setContentText(
+                if (earlyNotice) "Coming up soon." else "It needs filling before the next dose.",
             )
-            .addAction(
-                0,
-                "Not now",
-                tripIntent(NotificationActionReceiver.ACTION_DISMISS_TRIP, ssid),
-            )
-        post(notificationId("trip-$ssid"), builder.build())
+            .setAutoCancel(true)
+            .setContentIntent(MainActivity.fillPendingIntent(context))
+            .addAction(0, context.getString(R.string.action_fill_now), MainActivity.fillPendingIntent(context))
+            .addAction(0, context.getString(R.string.action_dismiss), dismissIntent(FILL_KEY))
+        post(notificationId(FILL_KEY), builder.build())
     }
 
-    fun showStatus(key: String, title: String, text: String) {
-        val builder = NotificationCompat.Builder(context, CHANNEL_STATUS)
+    fun showUpdateAvailable(versionName: String) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_pill)
+            .setContentTitle("Pill Check $versionName is available")
+            .setContentText("Open Settings to install it.")
+            .setAutoCancel(true)
+            .setContentIntent(openApp("update"))
+        post(notificationId("update"), builder.build())
+    }
+
+    fun showNotice(key: String, title: String, text: String) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_pill)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setAutoCancel(true)
             .setContentIntent(openApp(key))
-        post(notificationId("status-$key"), builder.build())
+        post(notificationId(key), builder.build())
     }
 
-    /** Foreground notification for the home monitor service. */
+    fun cancel(key: String) = manager.cancel(notificationId(key))
+
+    /** Foreground notification for the home monitor, which only runs while a dose is held. */
     fun homeMonitorNotification(): Notification =
-        NotificationCompat.Builder(context, CHANNEL_STATUS)
+        NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_pill)
             .setContentTitle("Waiting for you to get home")
             .setContentText("A dose is held until you arrive.")
@@ -246,20 +190,16 @@ class Notifications(private val context: Context) {
 
     // ---------------------------------------------------------------- plumbing
 
-    private fun baseReminder(eventId: String) =
-        NotificationCompat.Builder(context, CHANNEL_REMINDER)
+    private fun baseAlarm(eventId: String) =
+        NotificationCompat.Builder(context, CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_pill)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(false)
-            .setContentIntent(openApp(eventId))
-            // Android 14+ allows swiping an ongoing notification away. Re-post immediately:
-            // only a pill photo clears this.
-            .setDeleteIntent(
-                actionIntent(NotificationActionReceiver.ACTION_REPOST, eventId),
-            )
+            .setContentIntent(MainActivity.capturePendingIntent(context, eventId))
+            .setDeleteIntent(actionIntent(NotificationActionReceiver.ACTION_REPOST, eventId))
 
     private fun actionIntent(action: String, eventId: String): PendingIntent {
         val intent = Intent(context, NotificationActionReceiver::class.java).apply {
@@ -274,14 +214,14 @@ class Notifications(private val context: Context) {
         )
     }
 
-    private fun tripIntent(action: String, ssid: String): PendingIntent {
+    private fun dismissIntent(key: String): PendingIntent {
         val intent = Intent(context, NotificationActionReceiver::class.java).apply {
-            this.action = action
-            putExtra(NotificationActionReceiver.EXTRA_WIFI_SSID, ssid)
+            action = NotificationActionReceiver.ACTION_DISMISS
+            putExtra(NotificationActionReceiver.EXTRA_KEY, key)
         }
         return PendingIntent.getBroadcast(
             context,
-            notificationId("$action|$ssid"),
+            notificationId("dismiss|$key"),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -320,14 +260,12 @@ class Notifications(private val context: Context) {
     }
 
     companion object {
-        const val CHANNEL_REMINDER = "pillcheck_reminder"
-        const val CHANNEL_ALERTS = "pillcheck_alerts"
-        const val CHANNEL_STATUS = "pillcheck_status"
+        const val CHANNEL_ALARM = "pillcheck_alarm"
+        const val CHANNEL_REMINDERS = "pillcheck_reminders"
+        const val FILL_KEY = "organizer-fill"
 
-        private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
-        private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE")
+        private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
-        /** Stable, collision-resistant enough for a two-person app. */
         fun notificationId(key: String): Int = abs(key.hashCode()).let { if (it == 0) 1 else it }
     }
 }

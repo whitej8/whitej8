@@ -3,7 +3,7 @@ package com.pillcheck
 import android.app.Application
 import android.content.Context
 import com.pillcheck.di.AppGraph
-import com.pillcheck.work.SyncWorker
+import com.pillcheck.work.MaintenanceWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,18 +20,16 @@ class PillCheckApp : Application() {
         super.onCreate()
         graph = AppGraph(this)
         graph.notifications.ensureChannels()
-        SyncWorker.enqueuePeriodic(this)
+        MaintenanceWorker.enqueue(this)
         scope.launch {
-            // A phone killed by its battery manager loses its alarms; rebuilding them on every
-            // cold start is cheap insurance on top of BOOT_COMPLETED.
+            // A phone killed by its battery manager loses its alarms, so rebuilding them on
+            // every cold start is cheap insurance on top of BOOT_COMPLETED.
             runCatching { graph.coordinator.rescheduleAll() }
-            runCatching { graph.doseLog.purgeOldPhotos() }
-            runCatching { graph.homes.purgeExpired() }
+            runCatching { graph.alerts.flush() }
         }
     }
 
     companion object {
-        fun graph(context: Context): AppGraph =
-            (context.applicationContext as PillCheckApp).graph
+        fun graph(context: Context): AppGraph = (context.applicationContext as PillCheckApp).graph
     }
 }

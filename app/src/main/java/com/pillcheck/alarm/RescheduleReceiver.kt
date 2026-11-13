@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Exact alarms do not survive a reboot, a clock change or an app update, so the whole set is
- * rebuilt from the schedule on each of those. Registered for BOOT_COMPLETED, TIME_SET,
+ * rebuilt from the prescription on each of those. Registered for BOOT_COMPLETED, TIME_SET,
  * TIMEZONE_CHANGED and MY_PACKAGE_REPLACED.
  */
 class RescheduleReceiver : BroadcastReceiver() {

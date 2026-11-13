@@ -10,17 +10,20 @@ data class MedicationEntity(
     @PrimaryKey val id: String,
     val name: String,
     val strength: String,
-    val color: String?,
-    val shape: String?,
-    val imprint: String?,
-    val halfPillAllowed: Boolean,
+    val type: String,
+    /** Units left in the bottle; half pills take 0.5 per dose. Drives pharmacy refills. */
+    val countOnHand: Double,
+    val refillThresholdDays: Int,
+    val missedHandling: String,
     val active: Boolean,
+    /** Epoch day the refill pop-up was last shown, so it reappears once a day, not once. */
+    val refillPromptedOn: Long?,
     val createdAt: Long,
 )
 
 /**
- * One enrolled reference photo. Embeddings and the raw features never leave the phone and are
- * never written to Firestore.
+ * One enrollment photo's features. The photos themselves stay on her phone so match data can be
+ * rebuilt after an app update; these rows are what the matcher actually reads.
  */
 @Entity(
     tableName = "med_references",
@@ -38,13 +41,10 @@ data class MedReferenceEntity(
     @PrimaryKey val id: String,
     val medId: String,
     val photoUri: String,
-    /** Float32 little-endian embedding vector. */
     val embedding: ByteArray,
-    /** Flattened Lab histogram, float32 little-endian. */
     val labHistogram: ByteArray,
     val aspectRatio: Float,
     val circularity: Float,
-    /** Longest pill axis as a fraction of palm width, so distance to camera cancels out. */
     val relativeSize: Float,
     val capturedAt: Long,
 ) {
@@ -52,7 +52,7 @@ data class MedReferenceEntity(
     override fun hashCode(): Int = id.hashCode()
 }
 
-/** A pair of meds the lookalike check could not separate; only their total count is checked. */
+/** A pair the matcher cannot separate. Doses containing it get a count check for those pills. */
 @Entity(tableName = "lookalike_pairs", primaryKeys = ["medIdA", "medIdB"])
 data class LookalikePairEntity(
     val medIdA: String,
@@ -64,16 +64,11 @@ data class LookalikePairEntity(
 @Entity(tableName = "dose_slots")
 data class DoseSlotEntity(
     @PrimaryKey val id: String,
-    val label: String,
-    /** Minutes since local midnight. Stored wall-clock so the schedule follows local time. */
+    /** Minutes since local midnight: wall-clock, so the schedule follows local time. */
     val minuteOfDay: Int,
     /** Bitmask, MONDAY = bit 0 .. SUNDAY = bit 6. */
     val daysOfWeekMask: Int,
-    val earlyWindowMinutes: Int,
-    val alertDelayOverrideMinutes: Int?,
-    val hardDeadlineMinutes: Int,
     val active: Boolean,
-    val sortOrder: Int,
 )
 
 @Entity(
@@ -92,46 +87,85 @@ data class DoseSlotEntity(
 data class DoseSlotItemEntity(
     val slotId: String,
     val medId: String,
-    val qty: Int,
+    val count: Int,
 )
 
+/**
+ * A closed dose. Rows exist only once a dose closes -- taken, partial or missed -- which is why
+ * the log has no delay, retake or location columns to leak.
+ */
 @Entity(
     tableName = "dose_events",
-    indices = [Index("slotId"), Index("scheduledAt"), Index("synced")],
+    indices = [Index("slotId"), Index("scheduledAt")],
 )
 data class DoseEventEntity(
     @PrimaryKey val id: String,
-    val slotId: String?,
-    val scheduledAt: Long?,
+    val slotId: String,
+    val scheduledAt: Long,
     val status: String,
-    val loggedAt: Long?,
-    val deviceTime: Long?,
-    val serverTime: Long?,
+    val closedAt: Long,
+)
+
+/** One medicine within one dose: exactly one row of the doctor log. */
+@Entity(
+    tableName = "dose_lines",
+    primaryKeys = ["eventId", "medId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DoseEventEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["eventId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("medId")],
+)
+data class DoseLineEntity(
+    val eventId: String,
+    val medId: String,
+    val prescribed: Int,
+    val taken: Int,
+    /** May be later than the dose time: a carried-over medicine is taken with the next dose. */
+    val takenAt: Long?,
+)
+
+/**
+ * A dose in flight. Deleted when the dose closes and never copied into the log, so delays,
+ * retakes and whether she was away stay out of anything a doctor sees.
+ */
+@Entity(tableName = "alarm_state")
+data class AlarmStateEntity(
+    @PrimaryKey val eventId: String,
+    val slotId: String,
+    val scheduledAt: Long,
+    val delays: Int,
     val nextAlarmAt: Long?,
-    val hardDeadlineAt: Long?,
+    val waitingForHome: Boolean,
     val homeArrivalAt: Long?,
-    val reason: String?,
-    val reasonNote: String?,
-    /** JSON, patient phone only. Stripped before anything is relayed. */
-    val matchDetailJson: String?,
-    /** Local content URI, patient phone only. Deleted after the retention window. */
-    val photoUri: String?,
-    val retakeCount: Int,
-    val synced: Boolean,
+    val wrongPhotoCount: Int,
+    val lateTextSent: Boolean,
+    val missedCutoffAt: Long,
 )
 
-@Entity(tableName = "household")
-data class HouseholdEntity(
-    @PrimaryKey val id: String,
-    val patientUid: String,
-    val watcherUid: String?,
-    val pairedAt: Long,
-    val unpairedAt: Long?,
-)
+/** The learned whole-dose signature. Features only: no photo ever reaches this table. */
+@Entity(tableName = "dose_signatures")
+data class DoseSignatureEntity(
+    @PrimaryKey val slotId: String,
+    val mean: ByteArray,
+    val m2: ByteArray,
+    val sampleCount: Int,
+    val updatedAt: Long,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is DoseSignatureEntity && other.slotId == slotId &&
+            other.sampleCount == sampleCount
 
-/** Real home and trip homes. Patient phone only; never synced, never backed up. */
-@Entity(tableName = "home_places")
-data class HomePlaceEntity(
+    override fun hashCode(): Int = slotId.hashCode() * 31 + sampleCount
+}
+
+/** Home and travel homes. Never leave her phone, never exported. */
+@Entity(tableName = "places")
+data class PlaceEntity(
     @PrimaryKey val id: String,
     val label: String,
     val wifiSsid: String?,
@@ -140,26 +174,66 @@ data class HomePlaceEntity(
     val longitude: Double?,
     val radiusMeters: Float,
     val bluetoothDeviceAddress: String?,
-    val isTrip: Boolean,
-    val expiresAt: Long?,
+    val isTravel: Boolean,
+    /** Epoch day she returns home or moves on. */
+    val endDate: Long?,
+    val endKind: String?,
     val createdAt: Long,
 )
 
-/**
- * Schedule edits, so a moved dose reads as moved on the watcher phone instead of missed.
- */
-@Entity(tableName = "schedule_changes")
-data class ScheduleChangeEntity(
-    @PrimaryKey val id: String,
-    val description: String,
-    val changedAt: Long,
-    val synced: Boolean,
+/** Single row, id 1. */
+@Entity(tableName = "organizer")
+data class OrganizerEntity(
+    @PrimaryKey val id: Int = 1,
+    val enabled: Boolean,
+    val days: Int,
+    /** Epoch day. */
+    val refillDate: Long?,
+    val reminderLeadMinutes: Int,
+    val earlyNoticeDays: Int,
+    /** Epoch day of the last verified day. */
+    val verifiedThrough: Long?,
+    val lastVerifiedAt: Long?,
+    /** Epoch day the fill reminder was last shown. */
+    val remindedOn: Long?,
 )
 
-/** Remembers the last trip-home prompt so she is asked at most once a day. */
-@Entity(tableName = "trip_prompts")
-data class TripPromptEntity(
-    @PrimaryKey val wifiSsid: String,
+@Entity(tableName = "organizer_compartments", primaryKeys = ["dayIndex", "orderIndex"])
+data class OrganizerCompartmentEntity(
+    val dayIndex: Int,
+    /** Position within the day, in dose order. */
+    val orderIndex: Int,
+    val slotId: String,
+    /** Set when a prescription change means this compartment has to be re-checked. */
+    val needsRecheck: Boolean,
+)
+
+@Entity(tableName = "sms_recipients")
+data class SmsRecipientEntity(
+    @PrimaryKey val id: String,
+    val number: String,
+    val label: String,
+    /** Comma-separated [com.pillcheck.domain.AlertType] names this recipient does NOT get. */
+    val disabledAlerts: String,
+)
+
+/** A text waiting to go out, so a failed send retries instead of vanishing. */
+@Entity(tableName = "outbound_texts", indices = [Index("sentAt")])
+data class OutboundTextEntity(
+    @PrimaryKey val id: String,
+    val number: String,
+    val body: String,
+    val alert: String,
+    val queuedAt: Long,
+    val attempts: Int,
+    val sentAt: Long?,
+    val lastError: String?,
+)
+
+/** "Are you traveling?" was asked here; don't ask again for a week if she said no. */
+@Entity(tableName = "travel_prompts")
+data class TravelPromptEntity(
+    @PrimaryKey val locationKey: String,
     val promptedAt: Long,
-    val dismissed: Boolean,
+    val declinedUntil: Long?,
 )

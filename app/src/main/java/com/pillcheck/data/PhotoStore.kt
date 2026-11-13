@@ -6,32 +6,28 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Dose and reference photos live in app-internal storage and nowhere else: not MediaStore, not
- * a backup (allowBackup is off), never the relay. Dose photos are deleted after the retention
- * window; reference photos stay until the med is re-enrolled.
+ * Only enrollment photos are ever written to disk, and only to app-internal storage: never
+ * MediaStore, never a backup (allowBackup is off), never anywhere else.
+ *
+ * There is deliberately no method here for a dose photo. A dose photo is checked in memory and
+ * dropped, so the one way to be sure it is never stored is for the code that could store it not
+ * to exist.
  */
 class PhotoStore(private val context: Context) {
 
-    private val doseDir: File get() = File(context.filesDir, "photos/doses").apply { mkdirs() }
-    private val referenceDir: File get() = File(context.filesDir, "photos/refs").apply { mkdirs() }
+    private val referenceDir: File
+        get() = File(context.filesDir, "photos/refs").apply { mkdirs() }
 
-    fun saveDosePhoto(bitmap: Bitmap, eventId: String): String =
-        write(File(doseDir, "${eventId.sanitized()}-${System.currentTimeMillis()}.jpg"), bitmap)
-
-    fun saveReferencePhoto(bitmap: Bitmap, medId: String): String =
-        write(File(referenceDir, "${medId.sanitized()}-${System.currentTimeMillis()}.jpg"), bitmap)
+    fun saveReferencePhoto(bitmap: Bitmap, medId: String): String {
+        val file = File(referenceDir, "${medId.sanitized()}-${System.currentTimeMillis()}.jpg")
+        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+        return file.toURI().toString()
+    }
 
     fun deleteReferencePhotos(medId: String) {
         referenceDir.listFiles()
             ?.filter { it.name.startsWith(medId.sanitized()) }
             ?.forEach { it.delete() }
-    }
-
-    private fun write(file: File, bitmap: Bitmap): String {
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        }
-        return file.toURI().toString()
     }
 
     private fun String.sanitized(): String = replace(Regex("[^A-Za-z0-9_-]"), "_")

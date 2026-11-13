@@ -1,11 +1,11 @@
 package com.pillcheck.vision
 
 /**
- * What one pill looks like, in the four things that survive a palm photo:
- * a learned embedding, colour, size relative to the palm, and shape.
+ * What one medicine looks like, in the four things that survive a phone photo: a learned
+ * embedding, colour, size relative to the other medicines in frame, and shape.
  *
- * Imprints are deliberately absent. In a palm photo at arm's length an imprint on a small white
- * tablet is a few pixels tall, so OCR on it is a coin flip; the spec says not to rely on it.
+ * Imprints are deliberately absent. In a phone photo an imprint on a small white tablet is a
+ * few pixels tall, so OCR on it is a coin flip; the spec says not to rely on it.
  */
 data class PillFeatures(
     /** MediaPipe Image Embedder vector, or the fallback descriptor. Unit-length by convention. */

@@ -1,26 +1,21 @@
 package com.pillcheck.vision
 
-import com.pillcheck.domain.PillMatchDetail
-
 /**
- * Steps 3 and 4: identify each detected pill against her own references, then compare the set
- * to what the slot expects.
+ * Steps 4 and 6: the count check, which always applies, and best-effort per-pill identity
+ * against her own enrollment.
  *
- * Pure functions on top of [PillFeatures], so the decision logic -- the part that decides
- * whether she gets "Verified" or a retake -- is testable without a camera, a model or a phone.
+ * Pure functions, so the part that decides whether she gets "dose logged" or a retake is
+ * testable without a camera, a model or a phone.
  */
 object PillMatcher {
 
-    /** Above this combined distance a pill is Unknown rather than a bad guess. */
+    /** Above this combined distance a medicine is Unknown rather than a bad guess. */
     const val UNKNOWN_DISTANCE_THRESHOLD = 0.34f
 
-    /**
-     * If the best and second-best meds are this close, the pill is not identified confidently.
-     * That is a "Can't tell", not a mismatch: the honest answer is "retake", not "wrong pills".
-     */
+    /** Best and runner-up this close means the pill was not identified confidently. */
     const val AMBIGUITY_MARGIN = 0.06f
 
-    /** Below this, two meds cannot be told apart at all and only their total count is checked. */
+    /** Below this, two medicines cannot be told apart and only their total count is checked. */
     const val LOOKALIKE_THRESHOLD = 0.12f
 
     private const val W_EMBEDDING = 0.55f
@@ -28,11 +23,12 @@ object PillMatcher {
     private const val W_SIZE = 0.10f
     private const val W_ASPECT = 0.06f
     private const val W_CIRCULARITY = 0.04f
+    private const val SIZE_SCALE = 0.35f
+    private const val SHAPE_RELAX_FACTOR = 0.35f
 
     data class Identification(
         val medId: String?,
         val distance: Float,
-        /** Best distance to any *other* med; the gap is the confidence. */
         val runnerUpDistance: Float = 1f,
     ) {
         val isUnknown: Boolean get() = medId == null
@@ -42,33 +38,74 @@ object PillMatcher {
 
     data class Expectation(
         val medId: String,
-        val qty: Int,
+        val count: Int,
+        val name: String,
+        val halfPill: Boolean = false,
+    )
+
+    enum class Verdict { MATCH, MISSING, EXTRA, WRONG, UNKNOWN, COUNT_ONLY }
+
+    data class Tally(
+        val medId: String?,
         val name: String?,
-        val halfPillAllowed: Boolean = false,
-    )
-
-    enum class Verdict { VERIFIED, MISMATCH, CANT_TELL }
-
-    data class Outcome(
+        val expected: Int,
+        val found: Int,
         val verdict: Verdict,
-        val details: List<PillMatchDetail>,
-        val unknownCount: Int,
-        val ambiguousCount: Int,
-    )
+    ) {
+        val delta: Int get() = found - expected
+    }
 
     /**
-     * Weighted distance. The embedding carries most of it; colour is next, because a palm photo
-     * reads colour far more reliably than it reads an imprint. Size is relative to palm width,
-     * so holding the phone closer does not change the answer.
+     * What the result screen shows. Ordered most alarming first, because the twice-in-a-row
+     * text covers extra, wrong and unknown but not missing or image quality.
+     */
+    enum class Kind {
+        MATCH,
+
+        /** Everything found is correct, something is missing. The one case that can be logged. */
+        MISSING_ONLY,
+
+        TOO_MANY,
+        WRONG_MEDICINE,
+        UNKNOWN_MEDICINE,
+
+        /** Nothing stood out from the surface at all. */
+        NOTHING_FOUND;
+
+        /** Counts toward the two-wrong-photos text. */
+        val isWrongMedicine: Boolean
+            get() = this == TOO_MANY || this == WRONG_MEDICINE || this == UNKNOWN_MEDICINE
+    }
+
+    data class Comparison(
+        val kind: Kind,
+        val tallies: List<Tally>,
+        /** Per medicine, how many of the prescribed units were actually present. */
+        val takenCounts: Map<String, Int>,
+        val foundTotal: Int,
+        val expectedTotal: Int,
+        val ambiguousCount: Int,
+    ) {
+        /**
+         * Only a missing-only result can be logged as a partial dose, and only when something
+         * was actually taken -- "partial" with nothing in the photo would be a missed dose
+         * dressed up as a taken one.
+         */
+        val canLogPartial: Boolean
+            get() = kind == Kind.MISSING_ONLY && takenCounts.values.any { it > 0 }
+    }
+
+    /**
+     * Weighted distance. The embedding carries most of it; colour is next, because a phone photo
+     * reads colour far more reliably than an imprint.
      *
-     * [relaxShape] is set for meds she flagged as split at enrollment: half a tablet keeps its
-     * colour but loses its circularity, so the shape terms stop being evidence.
+     * [relaxShape] exists only for legacy half-pill references. Half pills are now enrolled as
+     * their own reference set, so the shape terms stay evidence rather than being discounted.
      */
     fun distance(a: PillFeatures, b: PillFeatures, relaxShape: Boolean = false): Float {
         val embedding = ImageOps.cosineDistance(a.embedding, b.embedding)
         val colour = ImageOps.histogramDistance(a.labHistogram, b.labHistogram)
-        val size = (ImageOps.absDiff(a.relativeSize, b.relativeSize) / SIZE_SCALE)
-            .coerceIn(0f, 1f)
+        val size = (ImageOps.absDiff(a.relativeSize, b.relativeSize) / SIZE_SCALE).coerceIn(0f, 1f)
         val aspect = ImageOps.absDiff(a.aspectRatio, b.aspectRatio).coerceIn(0f, 1f)
         val circularity = ImageOps.absDiff(a.circularity, b.circularity).coerceIn(0f, 1f)
 
@@ -87,7 +124,6 @@ object PillMatcher {
             ) / total
     }
 
-    /** Nearest neighbour against her references, with a distance threshold above which it is Unknown. */
     fun identify(
         features: PillFeatures,
         references: List<PillReference>,
@@ -111,21 +147,16 @@ object PillMatcher {
     }
 
     /**
-     * Compare the detected set to the slot's expected set.
+     * Compare what was photographed against what the dose expects.
      *
-     *  - all counts match  -> Verified
-     *  - missing, extra or Unknown -> Mismatch
-     *  - low confidence anywhere (ambiguous pill, suspected overlap, failed quality) -> Can't tell
-     *
-     * Meds in a lookalike group are only checked as a combined count, which is what the
-     * enrollment warning promised: "These two look alike; only the total count will be checked."
+     * Medicines in a lookalike group are only checked as a combined count, which is what the
+     * enrollment warning promised.
      */
     fun compare(
         expected: List<Expectation>,
         identifications: List<Identification>,
         lookalikeGroups: List<Set<String>> = emptyList(),
-        lowConfidence: Boolean = false,
-    ): Outcome {
+    ): Comparison {
         val groupOf = buildMap {
             lookalikeGroups.forEachIndexed { index, group ->
                 group.forEach { put(it, "group-$index") }
@@ -136,75 +167,111 @@ object PillMatcher {
         val expectedByKey = LinkedHashMap<String, MutableList<Expectation>>()
         expected.forEach { expectedByKey.getOrPut(key(it.medId)) { mutableListOf() }.add(it) }
 
-        val detectedByKey = HashMap<String, Int>()
+        val foundByKey = HashMap<String, Int>()
         var unknown = 0
         var ambiguous = 0
         identifications.forEach { identification ->
             if (identification.isAmbiguous) ambiguous++
             val medId = identification.medId
-            if (medId == null) unknown++
-            else detectedByKey[key(medId)] = (detectedByKey[key(medId)] ?: 0) + 1
+            if (medId == null) unknown++ else foundByKey[key(medId)] = (foundByKey[key(medId)] ?: 0) + 1
         }
 
-        val details = mutableListOf<PillMatchDetail>()
-        for ((groupKey, expectations) in expectedByKey) {
-            val expectedQty = expectations.sumOf { it.qty }
-            val detectedQty = detectedByKey[groupKey] ?: 0
-            val grouped = expectations.size > 1 || groupOf.containsValue(groupKey)
+        val tallies = mutableListOf<Tally>()
+        val takenCounts = LinkedHashMap<String, Int>()
+        var anyMissing = false
+        var anyExtra = false
+
+        for ((groupKey, group) in expectedByKey) {
+            val expectedCount = group.sumOf { it.count }
+            val foundCount = foundByKey[groupKey] ?: 0
+            val grouped = group.size > 1 || groupOf.containsValue(groupKey)
             val verdict = when {
-                detectedQty == expectedQty && grouped -> PillMatchDetail.Verdict.COUNT_ONLY
-                detectedQty == expectedQty -> PillMatchDetail.Verdict.MATCH
-                detectedQty < expectedQty -> PillMatchDetail.Verdict.MISSING
-                else -> PillMatchDetail.Verdict.EXTRA
+                foundCount == expectedCount && grouped -> Verdict.COUNT_ONLY
+                foundCount == expectedCount -> Verdict.MATCH
+                foundCount < expectedCount -> Verdict.MISSING.also { anyMissing = true }
+                else -> Verdict.EXTRA.also { anyExtra = true }
             }
-            details += PillMatchDetail(
-                medId = expectations.singleOrNull()?.medId,
-                medName = expectations.mapNotNull { it.name }.joinToString(" / ").ifBlank { null },
-                expected = expectedQty,
-                detected = detectedQty,
+            tallies += Tally(
+                medId = group.singleOrNull()?.medId,
+                name = group.map { it.name }.distinct().joinToString(" / "),
+                expected = expectedCount,
+                found = foundCount,
                 verdict = verdict,
             )
+            // Credit the group's found units back to its medicines in prescription order.
+            var remaining = foundCount
+            for (expectation in group) {
+                val credited = minOf(remaining, expectation.count)
+                takenCounts[expectation.medId] = credited
+                remaining -= credited
+            }
         }
 
-        // Pills identified as a med the slot does not call for at all.
-        detectedByKey.keys.filterNot { expectedByKey.containsKey(it) }.forEach { extraKey ->
-            details += PillMatchDetail(
-                medId = extraKey.takeUnless { it.startsWith("group-") },
-                medName = null,
+        // Identified as one of her medicines, but not one this dose calls for.
+        var anyWrong = false
+        foundByKey.keys.filterNot { expectedByKey.containsKey(it) }.forEach { wrongKey ->
+            anyWrong = true
+            tallies += Tally(
+                medId = wrongKey.takeUnless { it.startsWith("group-") },
+                name = null,
                 expected = 0,
-                detected = detectedByKey.getValue(extraKey),
-                verdict = PillMatchDetail.Verdict.EXTRA,
+                found = foundByKey.getValue(wrongKey),
+                verdict = Verdict.WRONG,
             )
         }
 
         if (unknown > 0) {
-            details += PillMatchDetail(
-                medId = null,
-                medName = null,
-                expected = 0,
-                detected = unknown,
-                verdict = PillMatchDetail.Verdict.UNKNOWN,
-            )
+            tallies += Tally(null, null, 0, unknown, Verdict.UNKNOWN)
         }
 
-        val hasProblem = details.any {
-            it.verdict == PillMatchDetail.Verdict.MISSING ||
-                it.verdict == PillMatchDetail.Verdict.EXTRA ||
-                it.verdict == PillMatchDetail.Verdict.UNKNOWN
+        val foundTotal = identifications.size
+        val expectedTotal = expected.sumOf { it.count }
+
+        val kind = when {
+            foundTotal == 0 && expectedTotal > 0 -> Kind.NOTHING_FOUND
+            unknown > 0 -> Kind.UNKNOWN_MEDICINE
+            anyWrong -> Kind.WRONG_MEDICINE
+            anyExtra -> Kind.TOO_MANY
+            anyMissing -> Kind.MISSING_ONLY
+            else -> Kind.MATCH
         }
 
-        val verdict = when {
-            lowConfidence || ambiguous > 0 -> Verdict.CANT_TELL
-            hasProblem -> Verdict.MISMATCH
-            else -> Verdict.VERIFIED
-        }
-        return Outcome(verdict, details, unknown, ambiguous)
+        return Comparison(
+            kind = kind,
+            tallies = tallies,
+            takenCounts = takenCounts,
+            foundTotal = foundTotal,
+            expectedTotal = expectedTotal,
+            ambiguousCount = ambiguous,
+        )
     }
 
     /**
-     * Run after every enrollment: any pair of meds the matcher cannot separate gets flagged, so
-     * she is told up front rather than finding out through a wrong mismatch.
+     * A count-only comparison, used before a medicine has references and for lookalike pairs.
+     * The count check always applies, so this is the floor the app never drops below.
      */
+    fun compareCountsOnly(expected: List<Expectation>, foundTotal: Int): Comparison {
+        val expectedTotal = expected.sumOf { it.count }
+        val tallies = expected.map {
+            Tally(it.medId, it.name, it.count, it.count, Verdict.COUNT_ONLY)
+        }
+        val kind = when {
+            foundTotal == 0 && expectedTotal > 0 -> Kind.NOTHING_FOUND
+            foundTotal < expectedTotal -> Kind.MISSING_ONLY
+            foundTotal > expectedTotal -> Kind.TOO_MANY
+            else -> Kind.MATCH
+        }
+        // Without identity there is no way to say which medicine is missing, so a short count
+        // credits nothing: a partial dose has to know what was actually taken.
+        val taken = if (kind == Kind.MATCH) {
+            expected.associate { it.medId to it.count }
+        } else {
+            expected.associate { it.medId to 0 }
+        }
+        return Comparison(kind, tallies, taken, foundTotal, expectedTotal, 0)
+    }
+
+    /** Run after every enrollment, so she is warned before a wrong mismatch happens. */
     fun findLookalikes(
         references: List<PillReference>,
         threshold: Float = LOOKALIKE_THRESHOLD,
@@ -214,16 +281,10 @@ object PillMatcher {
         val out = mutableListOf<Pair<Pair<String, String>, Float>>()
         for (i in medIds.indices) {
             for (j in i + 1 until medIds.size) {
-                val a = byMed.getValue(medIds[i])
-                val b = byMed.getValue(medIds[j])
                 var best = 1f
-                for (refA in a) {
-                    for (refB in b) {
-                        val d = distance(
-                            refA.features,
-                            refB.features,
-                            refA.halfPillAllowed || refB.halfPillAllowed,
-                        )
+                for (refA in byMed.getValue(medIds[i])) {
+                    for (refB in byMed.getValue(medIds[j])) {
+                        val d = distance(refA.features, refB.features)
                         if (d < best) best = d
                     }
                 }
@@ -232,8 +293,4 @@ object PillMatcher {
         }
         return out
     }
-
-    /** Relative-size differences bigger than this are already "completely different pill". */
-    private const val SIZE_SCALE = 0.25f
-    private const val SHAPE_RELAX_FACTOR = 0.35f
 }

@@ -7,7 +7,7 @@ import android.util.Log
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 import com.pillcheck.PillCheckApp
-import com.pillcheck.data.repo.HomeRepository
+import com.pillcheck.domain.Place
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,20 +20,16 @@ class GeofenceReceiver : BroadcastReceiver() {
             Log.w(TAG, "geofence error ${event.errorCode}")
             return
         }
-        val dwelled = event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_DWELL
-        val ids = event.triggeringGeofences?.map { it.requestId } ?: emptyList()
+        if (event.geofenceTransition != Geofence.GEOFENCE_TRANSITION_DWELL) return
+        val ids = event.triggeringGeofences?.map { it.requestId }.orEmpty()
         val graph = PillCheckApp.graph(context)
         val pendingResult = goAsync()
+
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                if (dwelled) {
-                    // Back near real home ends any trip home that is still set.
-                    if (ids.contains(HomeRepository.REAL_HOME_ID)) {
-                        graph.homes.endTripHomes()
-                        graph.tripHomes.syncFences()
-                    }
-                    graph.coordinator.onHomeArrival()
-                }
+                // Arriving at real home is also what ends a "return home" trip.
+                if (Place.HOME_ID in ids) graph.travel.onArrivedHome()
+                graph.coordinator.onHomeArrival()
             } catch (t: Throwable) {
                 Log.e(TAG, "geofence handling failed", t)
             } finally {

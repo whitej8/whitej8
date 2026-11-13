@@ -1,0 +1,197 @@
+package com.pillcheck.ui.common
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.pillcheck.vision.AutoCaptureAnalyzer
+import com.pillcheck.vision.AutoCaptureGate
+
+/**
+ * Lets the screen re-arm auto-capture after a failed check without needing a tap: the gate waits
+ * until the picture actually changes, which is what "fixing the pills retakes automatically"
+ * means in practice.
+ */
+class AutoCameraState {
+    internal var analyzer: AutoCaptureAnalyzer? = null
+    internal var lastFrame: FloatArray? = null
+
+    /** Ready to fire again straight away. */
+    fun arm() {
+        analyzer?.gate?.arm()
+    }
+
+    fun hold() {
+        analyzer?.gate?.disarm()
+    }
+
+    /** After a failed check: fire again only once the frame is meaningfully different. */
+    fun armOnChange() {
+        val reference = lastFrame
+        val gate = analyzer?.gate ?: return
+        if (reference == null) gate.arm() else gate.requireChangeFrom(reference)
+    }
+}
+
+@Composable
+fun rememberAutoCameraState(): AutoCameraState = remember { AutoCameraState() }
+
+/**
+ * Live CameraX preview that takes the photo by itself once the medicines are in frame, in focus
+ * and steady for about a second. The shutter is a manual fallback, and there is no confirm step:
+ * the image goes straight to the check.
+ *
+ * In-app capture only. There is no gallery import and no share-in, because the proof is a live
+ * photo and a file picker would quietly turn it into something else.
+ */
+@Composable
+fun AutoCamera(
+    state: AutoCameraState,
+    guide: String,
+    expected: String?,
+    busy: Boolean,
+    onCaptured: (Bitmap) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val executor = remember { ContextCompat.getMainExecutor(context) }
+    val reportError = onError
+
+    val controller = remember {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+            imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+        }
+    }
+
+    val capture: () -> Unit = remember {
+        {
+            controller.takePicture(
+                executor,
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        val bitmap = runCatching { image.toUprightBitmap() }.getOrNull()
+                        image.close()
+                        if (bitmap == null) reportError("Couldn't read that photo.") else onCaptured(bitmap)
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        reportError(exception.message ?: "Camera error")
+                    }
+                },
+            )
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val analyzer = AutoCaptureAnalyzer(AutoCaptureGate()) { frame ->
+            state.lastFrame = frame
+            capture()
+        }
+        state.analyzer = analyzer
+        controller.setImageAnalysisAnalyzer(executor, analyzer)
+        controller.bindToLifecycle(lifecycleOwner)
+        onDispose {
+            controller.clearImageAnalysisAnalyzer()
+            controller.unbind()
+            state.analyzer = null
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    this.controller = controller
+                }
+            },
+        )
+
+        // Framing guide: all medicines in view, not touching.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val inset = size.minDimension * 0.10f
+            val boxSize = Size(size.width - inset * 2, (size.width - inset * 2) * 0.75f)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.8f),
+                topLeft = Offset(inset, (size.height - boxSize.height) / 2f),
+                size = boxSize,
+                cornerRadius = CornerRadius(24f, 24f),
+                style = Stroke(width = 5f),
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(guide, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                if (!expected.isNullOrBlank()) {
+                    Text(
+                        expected,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            if (busy) {
+                CircularProgressIndicator(color = Color.White)
+            } else {
+                OutlinedButton(onClick = capture, modifier = Modifier.fillMaxWidth()) {
+                    Text("Take it now")
+                }
+            }
+        }
+
+        overlay()
+    }
+}
+
+/** CameraX hands back a rotated buffer; the pipeline wants it the way she held the phone. */
+internal fun ImageProxy.toUprightBitmap(): Bitmap {
+    val bitmap = toBitmap()
+    val rotation = imageInfo.rotationDegrees
+    if (rotation == 0) return bitmap
+    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+}

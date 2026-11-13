@@ -87,16 +87,12 @@ fun SettingToggle(
 }
 
 @Composable
-fun StatusLine(status: DoseStatus, detail: String? = null) {
+fun StatusLine(status: DoseStatus?, detail: String? = null) {
     val (label, color) = when (status) {
-        DoseStatus.VERIFIED -> "Verified" to MaterialTheme.colorScheme.primary
-        DoseStatus.OVERRIDE -> "Override" to MaterialTheme.colorScheme.secondary
-        DoseStatus.UNVERIFIED -> "Unverified" to MaterialTheme.colorScheme.secondary
-        DoseStatus.HELD -> "Held" to MaterialTheme.colorScheme.onSurfaceVariant
+        DoseStatus.TAKEN -> "Taken" to MaterialTheme.colorScheme.primary
+        DoseStatus.PARTIAL -> "Partial" to MaterialTheme.colorScheme.secondary
         DoseStatus.MISSED -> "Missed" to MaterialTheme.colorScheme.error
-        DoseStatus.WAITING_FOR_HOME -> "Waiting until home" to MaterialTheme.colorScheme.secondary
-        DoseStatus.PENDING -> "Due" to MaterialTheme.colorScheme.onSurfaceVariant
-        DoseStatus.AS_NEEDED -> "As needed" to MaterialTheme.colorScheme.onSurfaceVariant
+        null -> "Due" to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = color)

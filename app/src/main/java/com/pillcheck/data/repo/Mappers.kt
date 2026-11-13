@@ -1,27 +1,42 @@
 package com.pillcheck.data.repo
 
+import com.pillcheck.data.local.AlarmStateEntity
 import com.pillcheck.data.local.DayMask
 import com.pillcheck.data.local.DoseEventEntity
+import com.pillcheck.data.local.DoseLineEntity
+import com.pillcheck.data.local.DoseSignatureEntity
 import com.pillcheck.data.local.DoseSlotEntity
 import com.pillcheck.data.local.DoseSlotItemEntity
-import com.pillcheck.data.local.HomePlaceEntity
-import com.pillcheck.data.local.HouseholdEntity
-import com.pillcheck.data.local.MatchDetailCodec
+import com.pillcheck.data.local.EventWithLines
+import com.pillcheck.data.local.FloatArrayCodec
 import com.pillcheck.data.local.MedicationEntity
+import com.pillcheck.data.local.OrganizerCompartmentEntity
+import com.pillcheck.data.local.OrganizerEntity
+import com.pillcheck.data.local.OutboundTextEntity
+import com.pillcheck.data.local.PlaceEntity
 import com.pillcheck.data.local.SlotWithItems
+import com.pillcheck.data.local.SmsRecipientEntity
+import com.pillcheck.domain.AlarmState
+import com.pillcheck.domain.AlertType
 import com.pillcheck.domain.DoseEvent
 import com.pillcheck.domain.DoseItem
+import com.pillcheck.domain.DoseLine
 import com.pillcheck.domain.DoseSlot
-import com.pillcheck.domain.DoseStatus
-import com.pillcheck.domain.HomePlace
-import com.pillcheck.domain.Household
+import com.pillcheck.domain.MedicineType
 import com.pillcheck.domain.Medication
-import com.pillcheck.domain.OverrideReason
-import com.pillcheck.domain.PillMatchDetail
+import com.pillcheck.domain.MissedHandling
+import com.pillcheck.domain.Organizer
+import com.pillcheck.domain.OutboundText
+import com.pillcheck.domain.Place
+import com.pillcheck.domain.SmsRecipient
+import com.pillcheck.domain.TravelEnd
+import com.pillcheck.vision.DoseSignature
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 
 internal fun Long?.toInstantOrNull(): Instant? = this?.let(Instant::ofEpochMilli)
+internal fun Long?.toLocalDateOrNull(): LocalDate? = this?.let(LocalDate::ofEpochDay)
 
 internal fun MedicationEntity.toDomain(
     referenceCount: Int = 0,
@@ -30,114 +45,125 @@ internal fun MedicationEntity.toDomain(
     id = id,
     name = name,
     strength = strength,
-    color = color,
-    shape = shape,
-    imprint = imprint,
-    halfPillAllowed = halfPillAllowed,
+    type = runCatching { MedicineType.valueOf(type) }.getOrDefault(MedicineType.PILL),
+    countOnHand = countOnHand,
+    refillThresholdDays = refillThresholdDays,
+    missedHandling = runCatching { MissedHandling.valueOf(missedHandling) }
+        .getOrDefault(MissedHandling.SKIP),
     active = active,
     referenceCount = referenceCount,
     lookalikeWith = lookalikeWith,
 )
 
-internal fun Medication.toEntity(createdAt: Long = System.currentTimeMillis()) = MedicationEntity(
+internal fun Medication.toEntity(
+    refillPromptedOn: Long? = null,
+    createdAt: Long = System.currentTimeMillis(),
+) = MedicationEntity(
     id = id,
     name = name,
     strength = strength,
-    color = color,
-    shape = shape,
-    imprint = imprint,
-    halfPillAllowed = halfPillAllowed,
+    type = type.name,
+    countOnHand = countOnHand,
+    refillThresholdDays = refillThresholdDays,
+    missedHandling = missedHandling.name,
     active = active,
+    refillPromptedOn = refillPromptedOn,
     createdAt = createdAt,
 )
 
 internal fun SlotWithItems.toDomain() = DoseSlot(
     id = slot.id,
-    label = slot.label,
     timeOfDay = LocalTime.ofSecondOfDay(slot.minuteOfDay * 60L),
     daysOfWeek = DayMask.decode(slot.daysOfWeekMask),
-    items = items.map { DoseItem(it.medId, it.qty) },
-    earlyWindowMinutes = slot.earlyWindowMinutes,
-    alertDelayOverrideMinutes = slot.alertDelayOverrideMinutes,
-    hardDeadlineMinutes = slot.hardDeadlineMinutes,
+    items = items.map { DoseItem(it.medId, it.count) },
     active = slot.active,
 )
 
-internal fun DoseSlot.toEntity(sortOrder: Int = 0) = DoseSlotEntity(
+internal fun DoseSlot.toEntity() = DoseSlotEntity(
     id = id,
-    label = label,
     minuteOfDay = timeOfDay.toSecondOfDay() / 60,
     daysOfWeekMask = DayMask.encode(daysOfWeek),
-    earlyWindowMinutes = earlyWindowMinutes,
-    alertDelayOverrideMinutes = alertDelayOverrideMinutes,
-    hardDeadlineMinutes = hardDeadlineMinutes,
     active = active,
-    sortOrder = sortOrder,
 )
 
 internal fun DoseSlot.itemEntities(): List<DoseSlotItemEntity> =
-    items.map { DoseSlotItemEntity(slotId = id, medId = it.medId, qty = it.qty) }
+    items.map { DoseSlotItemEntity(slotId = id, medId = it.medId, count = it.count) }
 
-internal fun DoseEventEntity.toDomain() = DoseEvent(
-    id = id,
-    slotId = slotId,
-    scheduledAt = scheduledAt.toInstantOrNull(),
-    status = runCatching { DoseStatus.valueOf(status) }.getOrDefault(DoseStatus.PENDING),
-    loggedAt = loggedAt.toInstantOrNull(),
-    deviceTime = deviceTime.toInstantOrNull(),
-    serverTime = serverTime.toInstantOrNull(),
-    nextAlarmAt = nextAlarmAt.toInstantOrNull(),
-    hardDeadlineAt = hardDeadlineAt.toInstantOrNull(),
-    homeArrivalAt = homeArrivalAt.toInstantOrNull(),
-    reason = OverrideReason.fromName(reason),
-    reasonNote = reasonNote,
-    matchDetail = MatchDetailCodec.decode(matchDetailJson),
-    photoUri = photoUri,
-    retakeCount = retakeCount,
-    synced = synced,
+internal fun EventWithLines.toDomain() = DoseEvent(
+    id = event.id,
+    slotId = event.slotId,
+    scheduledAt = Instant.ofEpochMilli(event.scheduledAt),
+    lines = lines.map {
+        DoseLine(
+            medId = it.medId,
+            prescribed = it.prescribed,
+            taken = it.taken,
+            takenAt = it.takenAt.toInstantOrNull(),
+        )
+    },
+    closedAt = Instant.ofEpochMilli(event.closedAt),
 )
 
-internal fun DoseEvent.toEntity() = DoseEventEntity(
+internal fun DoseEvent.toEventEntity() = DoseEventEntity(
     id = id,
     slotId = slotId,
-    scheduledAt = scheduledAt?.toEpochMilli(),
+    scheduledAt = scheduledAt.toEpochMilli(),
     status = status.name,
-    loggedAt = loggedAt?.toEpochMilli(),
-    deviceTime = deviceTime?.toEpochMilli(),
-    serverTime = serverTime?.toEpochMilli(),
+    closedAt = closedAt.toEpochMilli(),
+)
+
+internal fun DoseEvent.toLineEntities(): List<DoseLineEntity> = lines.map {
+    DoseLineEntity(
+        eventId = id,
+        medId = it.medId,
+        prescribed = it.prescribed,
+        taken = it.taken,
+        takenAt = it.takenAt?.toEpochMilli(),
+    )
+}
+
+internal fun AlarmStateEntity.toDomain() = AlarmState(
+    eventId = eventId,
+    slotId = slotId,
+    scheduledAt = Instant.ofEpochMilli(scheduledAt),
+    delays = delays,
+    nextAlarmAt = nextAlarmAt.toInstantOrNull(),
+    waitingForHome = waitingForHome,
+    homeArrivalAt = homeArrivalAt.toInstantOrNull(),
+    wrongPhotoCount = wrongPhotoCount,
+    lateTextSent = lateTextSent,
+    missedCutoffAt = Instant.ofEpochMilli(missedCutoffAt),
+)
+
+internal fun AlarmState.toEntity() = AlarmStateEntity(
+    eventId = eventId,
+    slotId = slotId,
+    scheduledAt = scheduledAt.toEpochMilli(),
+    delays = delays,
     nextAlarmAt = nextAlarmAt?.toEpochMilli(),
-    hardDeadlineAt = hardDeadlineAt?.toEpochMilli(),
+    waitingForHome = waitingForHome,
     homeArrivalAt = homeArrivalAt?.toEpochMilli(),
-    reason = reason?.name,
-    reasonNote = reasonNote,
-    matchDetailJson = MatchDetailCodec.encode(matchDetail),
-    photoUri = photoUri,
-    retakeCount = retakeCount,
-    synced = synced,
+    wrongPhotoCount = wrongPhotoCount,
+    lateTextSent = lateTextSent,
+    missedCutoffAt = missedCutoffAt.toEpochMilli(),
 )
 
-internal fun HouseholdEntity.toDomain() = Household(
-    id = id,
-    patientUid = patientUid,
-    watcherUid = watcherUid,
-    pairedAt = Instant.ofEpochMilli(pairedAt),
-    unpairedAt = unpairedAt.toInstantOrNull(),
+internal fun DoseSignatureEntity.toDomain() = DoseSignature(
+    slotId = slotId,
+    mean = FloatArrayCodec.decode(mean),
+    m2 = FloatArrayCodec.decode(m2),
+    sampleCount = sampleCount,
 )
 
-internal fun HomePlaceEntity.toDomain() = HomePlace(
-    id = id,
-    label = label,
-    wifiSsid = wifiSsid,
-    wifiBssid = wifiBssid,
-    latitude = latitude,
-    longitude = longitude,
-    radiusMeters = radiusMeters,
-    bluetoothDeviceAddress = bluetoothDeviceAddress,
-    isTrip = isTrip,
-    expiresAt = expiresAt.toInstantOrNull(),
+internal fun DoseSignature.toEntity() = DoseSignatureEntity(
+    slotId = slotId,
+    mean = FloatArrayCodec.encode(mean),
+    m2 = FloatArrayCodec.encode(m2),
+    sampleCount = sampleCount,
+    updatedAt = System.currentTimeMillis(),
 )
 
-internal fun HomePlace.toEntity(createdAt: Long = System.currentTimeMillis()) = HomePlaceEntity(
+internal fun PlaceEntity.toDomain() = Place(
     id = id,
     label = label,
     wifiSsid = wifiSsid,
@@ -146,24 +172,88 @@ internal fun HomePlace.toEntity(createdAt: Long = System.currentTimeMillis()) = 
     longitude = longitude,
     radiusMeters = radiusMeters,
     bluetoothDeviceAddress = bluetoothDeviceAddress,
-    isTrip = isTrip,
-    expiresAt = expiresAt?.toEpochMilli(),
+    isTravel = isTravel,
+    endDate = endDate.toLocalDateOrNull(),
+    endKind = endKind?.let { name -> runCatching { TravelEnd.valueOf(name) }.getOrNull() },
+)
+
+internal fun Place.toEntity(createdAt: Long = System.currentTimeMillis()) = PlaceEntity(
+    id = id,
+    label = label,
+    wifiSsid = wifiSsid,
+    wifiBssid = wifiBssid,
+    latitude = latitude,
+    longitude = longitude,
+    radiusMeters = radiusMeters,
+    bluetoothDeviceAddress = bluetoothDeviceAddress,
+    isTravel = isTravel,
+    endDate = endDate?.toEpochDay(),
+    endKind = endKind?.name,
     createdAt = createdAt,
 )
 
-/** Human wording for the Result screen and for the watcher's alert line. */
-fun summarizeMismatch(details: List<PillMatchDetail>): String? {
-    val problems = details.filter { it.verdict != PillMatchDetail.Verdict.MATCH }
-    if (problems.isEmpty()) return null
-    val parts = problems.mapNotNull { detail ->
-        val name = detail.medName?.let { " ($it)" } ?: ""
-        when (detail.verdict) {
-            PillMatchDetail.Verdict.MISSING -> "${-detail.delta} missing$name"
-            PillMatchDetail.Verdict.EXTRA -> "${detail.delta} extra$name"
-            PillMatchDetail.Verdict.UNKNOWN -> "${detail.detected} unknown"
-            PillMatchDetail.Verdict.COUNT_ONLY -> null
-            PillMatchDetail.Verdict.MATCH -> null
-        }
+internal fun OrganizerEntity.toDomain(compartments: List<OrganizerCompartmentEntity>) = Organizer(
+    days = days,
+    compartments = compartments.map { Organizer.Compartment(it.dayIndex, it.slotId) },
+    refillDate = refillDate.toLocalDateOrNull(),
+    reminderLeadMinutes = reminderLeadMinutes,
+    earlyNoticeDays = earlyNoticeDays,
+    verifiedThrough = verifiedThrough.toLocalDateOrNull(),
+    lastVerifiedAt = lastVerifiedAt.toInstantOrNull(),
+    enabled = enabled,
+)
+
+internal fun Organizer.toEntity(remindedOn: Long? = null) = OrganizerEntity(
+    id = 1,
+    enabled = enabled,
+    days = days,
+    refillDate = refillDate?.toEpochDay(),
+    reminderLeadMinutes = reminderLeadMinutes,
+    earlyNoticeDays = earlyNoticeDays,
+    verifiedThrough = verifiedThrough?.toEpochDay(),
+    lastVerifiedAt = lastVerifiedAt?.toEpochMilli(),
+    remindedOn = remindedOn,
+)
+
+internal fun Organizer.compartmentEntities(): List<OrganizerCompartmentEntity> {
+    val perDay = LinkedHashMap<Int, Int>()
+    return compartments.map { compartment ->
+        val order = perDay.getOrDefault(compartment.dayIndex, 0)
+        perDay[compartment.dayIndex] = order + 1
+        OrganizerCompartmentEntity(
+            dayIndex = compartment.dayIndex,
+            orderIndex = order,
+            slotId = compartment.slotId,
+            needsRecheck = false,
+        )
     }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(", ")
 }
+
+internal fun SmsRecipientEntity.toDomain(): SmsRecipient {
+    val disabled = disabledAlerts.split(',')
+        .mapNotNull { AlertType.fromName(it.trim()) }
+        .toSet()
+    return SmsRecipient(
+        id = id,
+        number = number,
+        label = label,
+        enabledAlerts = AlertType.all - disabled,
+    )
+}
+
+internal fun SmsRecipient.toEntity() = SmsRecipientEntity(
+    id = id,
+    number = number,
+    label = label,
+    disabledAlerts = (AlertType.all - enabledAlerts).joinToString(",") { it.name },
+)
+
+internal fun OutboundTextEntity.toDomain() = OutboundText(
+    id = id,
+    number = number,
+    body = body,
+    alert = AlertType.fromName(alert) ?: AlertType.DOSE_LATE,
+    queuedAt = Instant.ofEpochMilli(queuedAt),
+    attempts = attempts,
+    sentAt = sentAt.toInstantOrNull(),
+)

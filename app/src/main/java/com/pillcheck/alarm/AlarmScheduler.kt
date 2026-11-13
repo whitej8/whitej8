@@ -10,12 +10,12 @@ import com.pillcheck.notify.Notifications
 import java.time.Instant
 
 /**
- * Exact alarms are the whole mechanism. Both phones schedule from the same synced schedule, so
- * the watcher's T+delay alarm does not depend on the patient phone reporting anything.
+ * Exact alarms are the whole mechanism. Her phone is the only source of every alarm and every
+ * text, so if an alarm does not fire, nothing happens at all.
  *
  * `setExactAndAllowWhileIdle` is the only API that fires reliably in Doze. It is rate-limited to
- * roughly one firing per app per 9 minutes while idle, which is fine: the minimum alert delay is
- * 5 minutes and real schedules use 30.
+ * roughly one firing per app per 9 minutes while idle, which is why the alert delay has a 15
+ * minute floor: a shorter repeat would be a number the app could not honour.
  */
 class AlarmScheduler(private val context: Context) {
 
@@ -28,102 +28,75 @@ class AlarmScheduler(private val context: Context) {
             true
         }
 
-    fun scheduleDoseDue(eventId: String, slotId: String, scheduledAt: Instant, at: Instant) {
-        schedule(
-            action = ACTION_DOSE_DUE,
-            key = "due|$eventId",
-            at = at,
-            extras = mapOf(
-                EXTRA_EVENT_ID to eventId,
-                EXTRA_SLOT_ID to slotId,
-                EXTRA_SCHEDULED_AT to scheduledAt.toEpochMilli(),
-            ),
-        )
-    }
+    fun scheduleDoseDue(eventId: String, slotId: String, scheduledAt: Instant, at: Instant) =
+        schedule(ACTION_DOSE_DUE, "due|$eventId", at, eventId, slotId, scheduledAt)
 
-    /** The watcher phone's own late timer. */
-    fun scheduleWatcherCheck(
-        eventId: String,
-        slotId: String,
-        scheduledAt: Instant,
-        at: Instant,
-        escalation: Boolean = false,
-    ) {
-        schedule(
-            action = if (escalation) ACTION_WATCHER_ESCALATE else ACTION_WATCHER_CHECK,
-            key = "${if (escalation) "esc" else "watch"}|$eventId",
-            at = at,
-            extras = mapOf(
-                EXTRA_EVENT_ID to eventId,
-                EXTRA_SLOT_ID to slotId,
-                EXTRA_SCHEDULED_AT to scheduledAt.toEpochMilli(),
-            ),
-        )
-    }
+    /** The alarm that stops the alarm: the dose closes as Missed here. */
+    fun scheduleMissedCutoff(eventId: String, slotId: String, scheduledAt: Instant, at: Instant) =
+        schedule(ACTION_MISSED_CUTOFF, "cutoff|$eventId", at, eventId, slotId, scheduledAt)
 
-    /** Latest a "Take at home" hold can run before the dose closes out anyway. */
-    fun scheduleHardDeadline(eventId: String, slotId: String, scheduledAt: Instant, at: Instant) {
-        schedule(
-            action = ACTION_HARD_DEADLINE,
-            key = "deadline|$eventId",
-            at = at,
-            extras = mapOf(
-                EXTRA_EVENT_ID to eventId,
-                EXTRA_SLOT_ID to slotId,
-                EXTRA_SCHEDULED_AT to scheduledAt.toEpochMilli(),
-            ),
-        )
+    /** Pharmacy refill and organizer fill pop-ups, before the first dose of the day. */
+    fun scheduleDailyReminders(at: Instant) {
+        val manager = alarmManager ?: return
+        val pending = pendingIntent(ACTION_DAILY_REMINDERS, "daily", null, null, null)
+        setExact(manager, at, pending, ACTION_DAILY_REMINDERS)
     }
 
     fun cancelDose(eventId: String) {
-        listOf(
-            ACTION_DOSE_DUE to "due|$eventId",
-            ACTION_WATCHER_CHECK to "watch|$eventId",
-            ACTION_WATCHER_ESCALATE to "esc|$eventId",
-            ACTION_HARD_DEADLINE to "deadline|$eventId",
-        ).forEach { (action, key) -> cancel(action, key) }
+        cancel(ACTION_DOSE_DUE, "due|$eventId")
+        cancel(ACTION_MISSED_CUTOFF, "cutoff|$eventId")
     }
+
+    /** Used by Take at home: stop the repeat but keep the cutoff. */
+    fun cancelRepeat(eventId: String) = cancel(ACTION_DOSE_DUE, "due|$eventId")
 
     private fun schedule(
         action: String,
         key: String,
         at: Instant,
-        extras: Map<String, Any>,
+        eventId: String,
+        slotId: String,
+        scheduledAt: Instant,
     ) {
         val manager = alarmManager ?: return
-        val pending = pendingIntent(action, key, extras)
-        val triggerAt = at.toEpochMilli()
+        val pending = pendingIntent(action, key, eventId, slotId, scheduledAt)
+        setExact(manager, at, pending, action)
+    }
+
+    private fun setExact(
+        manager: AlarmManager,
+        at: Instant,
+        pending: PendingIntent,
+        action: String,
+    ) {
         runCatching {
             if (canScheduleExact) {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), pending)
             } else {
-                // Exact alarms revoked: still fire, just not to the second. The watcher's
-                // alert is late rather than absent.
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+                // Exact alarms revoked: still fire, just not to the second. Late rather than
+                // absent is the right failure here.
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), pending)
             }
         }.onFailure { Log.w(TAG, "could not schedule $action at $at", it) }
     }
 
     private fun cancel(action: String, key: String) {
         val manager = alarmManager ?: return
-        manager.cancel(pendingIntent(action, key, emptyMap()))
+        manager.cancel(pendingIntent(action, key, null, null, null))
     }
 
     private fun pendingIntent(
         action: String,
         key: String,
-        extras: Map<String, Any>,
+        eventId: String?,
+        slotId: String?,
+        scheduledAt: Instant?,
     ): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             this.action = action
-            extras.forEach { (k, v) ->
-                when (v) {
-                    is Long -> putExtra(k, v)
-                    is Int -> putExtra(k, v)
-                    is String -> putExtra(k, v)
-                    is Boolean -> putExtra(k, v)
-                }
-            }
+            eventId?.let { putExtra(EXTRA_EVENT_ID, it) }
+            slotId?.let { putExtra(EXTRA_SLOT_ID, it) }
+            scheduledAt?.let { putExtra(EXTRA_SCHEDULED_AT, it.toEpochMilli()) }
         }
         return PendingIntent.getBroadcast(
             context,
@@ -137,9 +110,8 @@ class AlarmScheduler(private val context: Context) {
         private const val TAG = "AlarmScheduler"
 
         const val ACTION_DOSE_DUE = "com.pillcheck.alarm.DOSE_DUE"
-        const val ACTION_WATCHER_CHECK = "com.pillcheck.alarm.WATCHER_CHECK"
-        const val ACTION_WATCHER_ESCALATE = "com.pillcheck.alarm.WATCHER_ESCALATE"
-        const val ACTION_HARD_DEADLINE = "com.pillcheck.alarm.HARD_DEADLINE"
+        const val ACTION_MISSED_CUTOFF = "com.pillcheck.alarm.MISSED_CUTOFF"
+        const val ACTION_DAILY_REMINDERS = "com.pillcheck.alarm.DAILY_REMINDERS"
 
         const val EXTRA_EVENT_ID = "eventId"
         const val EXTRA_SLOT_ID = "slotId"

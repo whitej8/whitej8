@@ -7,86 +7,68 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.pillcheck.domain.Role
-import com.pillcheck.ui.onboarding.PatientPairScreen
-import com.pillcheck.ui.onboarding.PermissionsScreen
-import com.pillcheck.ui.onboarding.RoleScreen
-import com.pillcheck.ui.onboarding.WatcherScanScreen
-import com.pillcheck.ui.patient.CaptureScreen
-import com.pillcheck.ui.patient.EnrollScreen
-import com.pillcheck.ui.patient.HistoryScreen
-import com.pillcheck.ui.patient.HomeSetupScreen
-import com.pillcheck.ui.patient.MedsScreen
-import com.pillcheck.ui.patient.ScheduleScreen
-import com.pillcheck.ui.patient.SettingsScreen
-import com.pillcheck.ui.patient.TodayScreen
-import com.pillcheck.ui.watcher.WatcherSettingsScreen
-import com.pillcheck.ui.watcher.WatcherTodayScreen
+import com.pillcheck.ui.screens.DoseCameraScreen
+import com.pillcheck.ui.screens.EnrollScreen
+import com.pillcheck.ui.screens.FillCameraScreen
+import com.pillcheck.ui.screens.HistoryScreen
+import com.pillcheck.ui.screens.MedsScreen
+import com.pillcheck.ui.screens.OrganizerScreen
+import com.pillcheck.ui.screens.PlacesScreen
+import com.pillcheck.ui.screens.PrescriptionScreen
+import com.pillcheck.ui.screens.SettingsScreen
+import com.pillcheck.ui.screens.SetupScreen
+import com.pillcheck.ui.screens.TodayScreen
 
 @Composable
 fun PillCheckNavHost(
-    role: Role,
     onboarded: Boolean,
     initialCaptureEventId: String?,
     onCaptureHandled: () -> Unit,
+    openFill: Boolean,
+    onFillHandled: () -> Unit,
 ) {
     val navController = rememberNavController()
+    val start = if (onboarded) Routes.TODAY else Routes.SETUP
 
-    val start = when {
-        role == Role.UNSET -> Routes.ROLE
-        !onboarded && role == Role.PATIENT -> Routes.PERMISSIONS
-        !onboarded && role == Role.WATCHER -> Routes.PAIR_WATCHER
-        role == Role.WATCHER -> Routes.WATCHER_TODAY
-        else -> Routes.TODAY
-    }
-
-    // The reminder's "Take now" is the hot path: it should not stop at Today first.
+    // Tapping the alarm is the hot path: it must not stop at Today first.
     LaunchedEffect(initialCaptureEventId) {
         val eventId = initialCaptureEventId ?: return@LaunchedEffect
-        if (role == Role.PATIENT) navController.navigate(Routes.capture(eventId))
+        navController.navigate(Routes.camera(eventId))
         onCaptureHandled()
     }
 
+    LaunchedEffect(openFill) {
+        if (!openFill) return@LaunchedEffect
+        navController.navigate(Routes.FILL)
+        onFillHandled()
+    }
+
     NavHost(navController = navController, startDestination = start) {
-        composable(Routes.ROLE) {
-            RoleScreen(
-                onPatient = { navController.navigate(Routes.PAIR_PATIENT) },
-                onWatcher = { navController.navigate(Routes.PAIR_WATCHER) },
-            )
-        }
-
-        composable(Routes.PAIR_PATIENT) {
-            PatientPairScreen(onDone = { navController.navigate(Routes.PERMISSIONS) })
-        }
-
-        composable(Routes.PAIR_WATCHER) {
-            WatcherScanScreen(onPaired = { navController.navigate(Routes.PERMISSIONS) })
-        }
-
-        composable(Routes.PERMISSIONS) {
-            PermissionsScreen(
-                role = role,
-                onDone = {
-                    val next = if (role == Role.WATCHER) Routes.WATCHER_TODAY else Routes.TODAY
-                    navController.navigate(next) {
-                        popUpTo(0)
-                    }
-                },
+        composable(Routes.SETUP) {
+            SetupScreen(
+                onDone = { navController.navigate(Routes.TODAY) { popUpTo(0) } },
+                onAddMeds = { navController.navigate(Routes.MEDS) },
+                onAddDoseTimes = { navController.navigate(Routes.PRESCRIPTION) },
+                onSetHome = { navController.navigate(Routes.PLACES) },
+                onSettings = { navController.navigate(Routes.SETTINGS) },
             )
         }
 
         composable(Routes.TODAY) {
             TodayScreen(
-                onTakeDose = { eventId -> navController.navigate(Routes.capture(eventId)) },
-                onOpenSchedule = { navController.navigate(Routes.SCHEDULE) },
+                onTakeDose = { eventId -> navController.navigate(Routes.camera(eventId)) },
+                onFill = { navController.navigate(Routes.FILL) },
+                onOpenPrescription = { navController.navigate(Routes.PRESCRIPTION) },
                 onOpenMeds = { navController.navigate(Routes.MEDS) },
+                onOpenOrganizer = { navController.navigate(Routes.ORGANIZER) },
+                onOpenPlaces = { navController.navigate(Routes.PLACES) },
                 onOpenHistory = { navController.navigate(Routes.HISTORY) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
             )
         }
 
         composable(
-            route = "${Routes.CAPTURE}?eventId={eventId}",
+            route = "${Routes.CAMERA}?eventId={eventId}",
             arguments = listOf(
                 navArgument("eventId") {
                     type = NavType.StringType
@@ -95,7 +77,7 @@ fun PillCheckNavHost(
                 },
             ),
         ) { entry ->
-            CaptureScreen(
+            DoseCameraScreen(
                 eventId = entry.arguments?.getString("eventId")?.takeIf { it.isNotBlank() },
                 onFinished = {
                     if (!navController.popBackStack()) {
@@ -103,6 +85,10 @@ fun PillCheckNavHost(
                     }
                 },
             )
+        }
+
+        composable(Routes.FILL) {
+            FillCameraScreen(onFinished = { navController.popBackStack() })
         }
 
         composable(Routes.MEDS) {
@@ -122,42 +108,27 @@ fun PillCheckNavHost(
             )
         }
 
-        composable(Routes.SCHEDULE) {
-            ScheduleScreen(onBack = { navController.popBackStack() })
+        composable(Routes.PRESCRIPTION) {
+            PrescriptionScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.ORGANIZER) {
+            OrganizerScreen(
+                onFillNow = { navController.navigate(Routes.FILL) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.PLACES) {
+            PlacesScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.HISTORY) {
-            HistoryScreen(readOnly = false, onBack = { navController.popBackStack() })
+            HistoryScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SETTINGS) {
-            SettingsScreen(
-                onOpenHome = { navController.navigate(Routes.HOME_SETUP) },
-                onBack = { navController.popBackStack() },
-                onUnpaired = { navController.popBackStack() },
-            )
-        }
-
-        composable(Routes.HOME_SETUP) {
-            HomeSetupScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(Routes.WATCHER_TODAY) {
-            WatcherTodayScreen(
-                onOpenHistory = { navController.navigate(Routes.WATCHER_HISTORY) },
-                onOpenSettings = { navController.navigate(Routes.WATCHER_SETTINGS) },
-            )
-        }
-
-        composable(Routes.WATCHER_HISTORY) {
-            HistoryScreen(readOnly = true, onBack = { navController.popBackStack() })
-        }
-
-        composable(Routes.WATCHER_SETTINGS) {
-            WatcherSettingsScreen(
-                onBack = { navController.popBackStack() },
-                onRepair = { navController.navigate(Routes.PAIR_WATCHER) },
-            )
+            SettingsScreen(onBack = { navController.popBackStack() })
         }
     }
 }

@@ -5,150 +5,110 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.pillcheck.domain.HeldDosePolicy
-import com.pillcheck.domain.HouseholdSettings
-import com.pillcheck.domain.Role
+import com.pillcheck.domain.AppSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("pillcheck_settings")
 
-/**
- * Device-local settings plus a mirror of the household settings she owns.
- *
- * The alert delay is hers to set. It is mirrored here on the watcher phone (written by the
- * relay) so that phone can run its own T+delay timer without asking anyone at alarm time.
- */
+/** Everything she can change that is not a medicine, a dose time or the organizer layout. */
 class SettingsStore(private val context: Context) {
 
     private object Keys {
-        val ROLE = stringPreferencesKey("role")
-        val DEVICE_UID = stringPreferencesKey("device_uid")
-        val HOUSEHOLD_ID = stringPreferencesKey("household_id")
-        val ONBOARDED = booleanPreferencesKey("onboarded")
-
         val ALERT_DELAY = intPreferencesKey("alert_delay_minutes")
-        val SHARE_MED_NAMES = booleanPreferencesKey("share_med_names")
-        val SHARE_PHOTOS = booleanPreferencesKey("share_photos")
-        val PHOTO_RETENTION = intPreferencesKey("photo_retention_days")
+        val CUTOFF_FRACTION = floatPreferencesKey("missed_cutoff_fraction")
+        val EARLY_WINDOW_CAP = intPreferencesKey("early_window_cap_minutes")
+        val REFILL_LEAD = intPreferencesKey("refill_reminder_lead_minutes")
+        val TRAVEL_DISTANCE = intPreferencesKey("travel_distance_miles")
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val FULL_SCREEN_ALARM = booleanPreferencesKey("full_screen_alarm")
-        val HELD_POLICY = stringPreferencesKey("held_dose_policy")
-        val SECOND_OPINION = booleanPreferencesKey("second_opinion")
-        val ESCALATE = booleanPreferencesKey("escalate_second_alert")
+        val UPDATE_URL = stringPreferencesKey("update_manifest_url")
 
-        val ALERT_SOUND = booleanPreferencesKey("alert_sound")
-        val HOME_SET = booleanPreferencesKey("home_set")
-        val CALENDAR_TRIP_HOMES = booleanPreferencesKey("calendar_trip_homes")
+        val ONBOARDED = booleanPreferencesKey("onboarded")
+        val TRAVEL_MODE = booleanPreferencesKey("travel_mode")
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val RESET_TEXT_SENT = booleanPreferencesKey("reset_text_sent")
     }
 
-    val role: Flow<Role> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ROLE]?.let { runCatching { Role.valueOf(it) }.getOrNull() } ?: Role.UNSET
-    }
-
-    val householdId: Flow<String?> = context.dataStore.data.map { it[Keys.HOUSEHOLD_ID] }
-
-    val onboarded: Flow<Boolean> = context.dataStore.data.map { it[Keys.ONBOARDED] ?: false }
-
-    val settings: Flow<HouseholdSettings> = context.dataStore.data.map { prefs ->
-        HouseholdSettings(
-            alertDelayMinutes = prefs[Keys.ALERT_DELAY]
-                ?: HouseholdSettings.DEFAULT_ALERT_DELAY_MINUTES,
-            shareMedNames = prefs[Keys.SHARE_MED_NAMES] ?: false,
-            sharePhotos = prefs[Keys.SHARE_PHOTOS] ?: false,
-            photoRetentionDays = prefs[Keys.PHOTO_RETENTION] ?: 30,
+    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        AppSettings(
+            alertDelayMinutes = prefs[Keys.ALERT_DELAY] ?: AppSettings.DEFAULT_ALERT_DELAY_MINUTES,
+            missedCutoffFraction = prefs[Keys.CUTOFF_FRACTION]
+                ?: AppSettings.DEFAULT_CUTOFF_FRACTION,
+            earlyWindowCapMinutes = prefs[Keys.EARLY_WINDOW_CAP]
+                ?: AppSettings.DEFAULT_EARLY_WINDOW_CAP_MINUTES,
+            refillReminderLeadMinutes = prefs[Keys.REFILL_LEAD] ?: 60,
+            travelDistanceMiles = prefs[Keys.TRAVEL_DISTANCE]
+                ?: AppSettings.DEFAULT_TRAVEL_DISTANCE_MILES,
             appLockEnabled = prefs[Keys.APP_LOCK] ?: false,
             fullScreenAlarm = prefs[Keys.FULL_SCREEN_ALARM] ?: false,
-            heldDosePolicy = prefs[Keys.HELD_POLICY]
-                ?.let { runCatching { HeldDosePolicy.valueOf(it) }.getOrNull() }
-                ?: HeldDosePolicy.EMPTY_PALM_PHOTO,
-            secondOpinionEnabled = prefs[Keys.SECOND_OPINION] ?: true,
-            escalateSecondAlert = prefs[Keys.ESCALATE] ?: true,
+            updateManifestUrl = prefs[Keys.UPDATE_URL].orEmpty(),
         )
     }
 
-    val alertSoundEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.ALERT_SOUND] ?: true }
+    val onboarded: Flow<Boolean> = context.dataStore.data.map { it[Keys.ONBOARDED] ?: false }
 
-    val homeConfigured: Flow<Boolean> = context.dataStore.data.map { it[Keys.HOME_SET] ?: false }
+    val travelMode: Flow<Boolean> = context.dataStore.data.map { it[Keys.TRAVEL_MODE] ?: false }
 
-    val calendarTripHomes: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.CALENDAR_TRIP_HOMES] ?: false }
+    suspend fun current(): AppSettings = settings.first()
 
-    suspend fun currentSettings(): HouseholdSettings = settings.first()
+    suspend fun isOnboarded(): Boolean = onboarded.first()
 
-    suspend fun currentRole(): Role = role.first()
+    suspend fun isTravelMode(): Boolean = travelMode.first()
 
-    suspend fun currentHouseholdId(): String? = householdId.first()
-
-    /** Stable per-install id, used as the device id the Firestore rules check. */
-    suspend fun deviceUid(): String {
-        context.dataStore.data.first()[Keys.DEVICE_UID]?.let { return it }
-        val generated = java.util.UUID.randomUUID().toString()
-        context.dataStore.edit { it[Keys.DEVICE_UID] = generated }
-        return generated
+    suspend fun setAlertDelayMinutes(minutes: Int) = edit {
+        it[Keys.ALERT_DELAY] = AppSettings.clampAlertDelay(minutes)
     }
 
-    suspend fun setRole(role: Role) = edit { it[Keys.ROLE] = role.name }
-
-    suspend fun setHouseholdId(id: String?) = edit { prefs ->
-        if (id == null) prefs.remove(Keys.HOUSEHOLD_ID) else prefs[Keys.HOUSEHOLD_ID] = id
+    suspend fun setMissedCutoffFraction(fraction: Float) = edit {
+        it[Keys.CUTOFF_FRACTION] = fraction.coerceIn(0.1f, 0.5f)
     }
+
+    suspend fun setEarlyWindowCapMinutes(minutes: Int) = edit {
+        it[Keys.EARLY_WINDOW_CAP] = minutes.coerceIn(5, 240)
+    }
+
+    suspend fun setRefillReminderLeadMinutes(minutes: Int) = edit {
+        it[Keys.REFILL_LEAD] = minutes.coerceIn(0, 12 * 60)
+    }
+
+    suspend fun setTravelDistanceMiles(miles: Int) = edit {
+        it[Keys.TRAVEL_DISTANCE] = miles.coerceIn(25, 3_000)
+    }
+
+    suspend fun setAppLock(enabled: Boolean) = edit { it[Keys.APP_LOCK] = enabled }
+
+    suspend fun setFullScreenAlarm(enabled: Boolean) = edit {
+        it[Keys.FULL_SCREEN_ALARM] = enabled
+    }
+
+    suspend fun setUpdateManifestUrl(url: String) = edit { it[Keys.UPDATE_URL] = url.trim() }
 
     suspend fun setOnboarded(value: Boolean) = edit { it[Keys.ONBOARDED] = value }
 
-    suspend fun setAlertDelayMinutes(minutes: Int) = edit {
-        it[Keys.ALERT_DELAY] = HouseholdSettings.clampAlertDelay(minutes)
+    suspend fun setTravelMode(value: Boolean) = edit { it[Keys.TRAVEL_MODE] = value }
+
+    suspend fun lastUpdateCheck(): Long = context.dataStore.data.first()[Keys.LAST_UPDATE_CHECK] ?: 0L
+
+    suspend fun setLastUpdateCheck(at: Long) = edit { it[Keys.LAST_UPDATE_CHECK] = at }
+
+    /** True the first time this install reaches a finished setup, so the reset text goes once. */
+    suspend fun markResetTextSent(): Boolean {
+        val already = context.dataStore.data.first()[Keys.RESET_TEXT_SENT] ?: false
+        if (already) return false
+        edit { it[Keys.RESET_TEXT_SENT] = true }
+        return true
     }
 
-    suspend fun setShareMedNames(value: Boolean) = edit { it[Keys.SHARE_MED_NAMES] = value }
-
-    suspend fun setSharePhotos(value: Boolean) = edit { it[Keys.SHARE_PHOTOS] = value }
-
-    suspend fun setPhotoRetentionDays(days: Int) = edit {
-        it[Keys.PHOTO_RETENTION] = days.coerceIn(1, 365)
-    }
-
-    suspend fun setAppLock(value: Boolean) = edit { it[Keys.APP_LOCK] = value }
-
-    suspend fun setFullScreenAlarm(value: Boolean) = edit { it[Keys.FULL_SCREEN_ALARM] = value }
-
-    suspend fun setHeldDosePolicy(policy: HeldDosePolicy) = edit {
-        it[Keys.HELD_POLICY] = policy.name
-    }
-
-    suspend fun setSecondOpinion(value: Boolean) = edit { it[Keys.SECOND_OPINION] = value }
-
-    suspend fun setEscalateSecondAlert(value: Boolean) = edit { it[Keys.ESCALATE] = value }
-
-    suspend fun setAlertSound(value: Boolean) = edit { it[Keys.ALERT_SOUND] = value }
-
-    suspend fun setHomeConfigured(value: Boolean) = edit { it[Keys.HOME_SET] = value }
-
-    suspend fun setCalendarTripHomes(value: Boolean) = edit {
-        it[Keys.CALENDAR_TRIP_HOMES] = value
-    }
-
-    /** Applied on the watcher phone from a relayed settings document. */
-    suspend fun applyMirroredSettings(
-        alertDelayMinutes: Int?,
-        shareMedNames: Boolean?,
-        escalate: Boolean?,
-    ) = edit { prefs ->
-        alertDelayMinutes?.let { prefs[Keys.ALERT_DELAY] = HouseholdSettings.clampAlertDelay(it) }
-        shareMedNames?.let { prefs[Keys.SHARE_MED_NAMES] = it }
-        escalate?.let { prefs[Keys.ESCALATE] = it }
-    }
-
-    suspend fun clearPairing() = edit { prefs ->
-        prefs.remove(Keys.HOUSEHOLD_ID)
-    }
-
-    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+    private suspend fun edit(
+        block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit,
+    ) {
         context.dataStore.edit(block)
     }
 }

@@ -5,17 +5,20 @@ import com.pillcheck.data.local.LookalikePairEntity
 import com.pillcheck.data.local.MedReferenceEntity
 import com.pillcheck.data.local.MedicationDao
 import com.pillcheck.domain.Medication
+import com.pillcheck.domain.MedicineType
 import com.pillcheck.vision.PillFeatures
 import com.pillcheck.vision.PillReference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import java.util.UUID
+import kotlin.math.floor
 
 class MedicationRepository(private val dao: MedicationDao) {
 
     fun observeMedications(): Flow<List<Medication>> =
         dao.observeActive().combine(dao.observeLookalikes()) { meds, pairs ->
+            val counts = dao.referenceCounts().associate { it.medId to it.count }
             meds.map { med ->
                 val lookalikes = pairs.mapNotNull { pair ->
                     when (med.id) {
@@ -24,28 +27,40 @@ class MedicationRepository(private val dao: MedicationDao) {
                         else -> null
                     }
                 }
-                med.toDomain(lookalikeWith = lookalikes)
+                med.toDomain(
+                    referenceCount = counts[med.id] ?: 0,
+                    lookalikeWith = lookalikes,
+                )
             }
         }
 
-    suspend fun medications(): List<Medication> = dao.all().map { it.toDomain() }
-
-    suspend fun namesById(): Map<String, String> =
-        dao.all().associate { it.id to it.toDomain().display }
-
-    suspend fun medication(id: String): Medication? = dao.byId(id)?.let {
-        it.toDomain(referenceCount = dao.referenceCount(id))
+    suspend fun medications(): List<Medication> {
+        val counts = dao.referenceCounts().associate { it.medId to it.count }
+        return dao.active().map { it.toDomain(referenceCount = counts[it.id] ?: 0) }
     }
 
+    suspend fun byId(): Map<String, Medication> = medications().associateBy { it.id }
+
+    suspend fun namesById(): Map<String, String> = medications().associate { it.id to it.display }
+
+    suspend fun medication(id: String): Medication? =
+        dao.byId(id)?.toDomain(referenceCount = dao.referenceCount(id))
+
     suspend fun save(med: Medication) {
-        dao.upsert(med.toEntity())
+        val existing = dao.byId(med.id)
+        dao.upsert(
+            med.toEntity(
+                refillPromptedOn = existing?.refillPromptedOn,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+            ),
+        )
     }
 
     suspend fun deactivate(id: String) = dao.deactivate(id)
 
     suspend fun referenceCount(medId: String): Int = dao.referenceCount(medId)
 
-    /** One enrolled reference photo: 8 to 10 per med, both sides, mixed lighting. */
+    /** One enrollment photo: 8 to 10 per medicine, both sides, mixed lighting, her surfaces. */
     suspend fun addReference(medId: String, photoUri: String, features: PillFeatures) {
         dao.upsertReference(
             MedReferenceEntity(
@@ -65,10 +80,27 @@ class MedicationRepository(private val dao: MedicationDao) {
     /** Re-enrollment after a refill that looks different starts from a clean slate. */
     suspend fun clearReferences(medId: String) = dao.clearReferences(medId)
 
-    suspend fun references(): List<PillReference> = dao.allReferences().map { it.toReference() }
+    suspend fun referenceUris(medId: String): List<String> =
+        dao.referencesFor(medId).map { it.photoUri }
 
-    suspend fun referencesFor(medId: String): List<PillReference> =
-        dao.referencesFor(medId).map { it.toReference() }
+    /**
+     * Half pills are their own reference set, so [PillReference.halfPillAllowed] stays false:
+     * the shape terms are real evidence rather than something to discount.
+     */
+    suspend fun references(): List<PillReference> =
+        dao.allReferences().map { reference ->
+            PillReference(
+                medId = reference.medId,
+                features = PillFeatures(
+                    embedding = FloatArrayCodec.decode(reference.embedding),
+                    labHistogram = FloatArrayCodec.decode(reference.labHistogram),
+                    aspectRatio = reference.aspectRatio,
+                    circularity = reference.circularity,
+                    relativeSize = reference.relativeSize,
+                ),
+                halfPillAllowed = false,
+            )
+        }
 
     suspend fun replaceLookalikes(pairs: List<Pair<Pair<String, String>, Float>>) {
         dao.clearLookalikes()
@@ -85,7 +117,7 @@ class MedicationRepository(private val dao: MedicationDao) {
         }
     }
 
-    /** Med ids grouped into sets that only get a combined count check. */
+    /** Medicine ids grouped into sets that only get a combined count check. */
     suspend fun lookalikeGroups(): List<Set<String>> {
         val pairs = dao.lookalikes().map { setOf(it.medIdA, it.medIdB) }
         val groups = mutableListOf<MutableSet<String>>()
@@ -96,14 +128,54 @@ class MedicationRepository(private val dao: MedicationDao) {
         return groups
     }
 
-    private fun MedReferenceEntity.toReference() = PillReference(
-        medId = medId,
-        features = PillFeatures(
-            embedding = FloatArrayCodec.decode(embedding),
-            labHistogram = FloatArrayCodec.decode(labHistogram),
-            aspectRatio = aspectRatio,
-            circularity = circularity,
-            relativeSize = relativeSize,
-        ),
-    )
+    // ------------------------------------------------------------------ pharmacy refills
+
+    /**
+     * Units leave the bottle at a verified organizer fill, or at each cleared dose for
+     * medicines that are not in the organizer. A half pill takes 0.5.
+     */
+    suspend fun decrementCount(medId: String, doses: Int) {
+        val med = dao.byId(medId) ?: return
+        val type = runCatching { MedicineType.valueOf(med.type) }.getOrDefault(MedicineType.PILL)
+        if (!type.countable) return
+        val next = (med.countOnHand - doses * type.unitsPerDose).coerceAtLeast(0.0)
+        dao.setCount(medId, next)
+    }
+
+    suspend fun logRefill(medId: String, unitsAdded: Double) {
+        val med = dao.byId(medId) ?: return
+        dao.setCount(medId, med.countOnHand + unitsAdded)
+        dao.setRefillPromptedOn(medId, null)
+    }
+
+    suspend fun setCount(medId: String, units: Double) = dao.setCount(medId, units)
+
+    /**
+     * Medicines at or under their threshold, with days of supply left. Daily consumption comes
+     * from the prescription, so a medicine taken twice a day hits its threshold twice as fast.
+     */
+    suspend fun refillsDue(
+        dailyUnitsByMed: Map<String, Double>,
+        today: LocalDate,
+    ): List<RefillDue> {
+        val due = mutableListOf<RefillDue>()
+        for (med in dao.active()) {
+            val type = runCatching { MedicineType.valueOf(med.type) }
+                .getOrDefault(MedicineType.PILL)
+            if (!type.countable) continue
+            val perDay = dailyUnitsByMed[med.id] ?: continue
+            if (perDay <= 0.0) continue
+            val daysLeft = floor(med.countOnHand / perDay).toInt()
+            if (daysLeft > med.refillThresholdDays) continue
+            // Shown once a day until she logs the refill, not once ever.
+            if (med.refillPromptedOn == today.toEpochDay()) continue
+            due += RefillDue(med.toDomain(), daysLeft)
+        }
+        return due
+    }
+
+    suspend fun markRefillPrompted(medId: String, today: LocalDate) =
+        dao.setRefillPromptedOn(medId, today.toEpochDay())
+
+    data class RefillDue(val medication: Medication, val daysLeft: Int)
 }

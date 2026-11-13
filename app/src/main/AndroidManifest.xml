@@ -2,39 +2,41 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Relay (dose events only, never photos). -->
+    <!-- Alerts go out as texts from her own SIM. There is no server. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- The in-app update check and APK download. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Proof capture. -->
+    <!-- Proof capture. In-app only: no gallery, no share-in. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Reminders and late alerts. -->
+    <!-- The dose alarm. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- USE_EXACT_ALARM is granted on install; acceptable because the app is sideloaded
-         and alarms are the whole point of it. SCHEDULE_EXACT_ALARM is the fallback. -->
+    <!-- USE_EXACT_ALARM is granted on install; acceptable because the app is sideloaded and
+         exact alarms are the entire mechanism. SCHEDULE_EXACT_ALARM is the fallback. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Home detection: Wi-Fi identity needs "Allow all the time" location on Android 10+. -->
+    <!-- Take at home and travel mode. Asked when she sets home, not during first launch. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Optional: hotel / Airbnb reservations as trip homes. -->
-    <uses-permission android:name="android.permission.READ_CALENDAR" />
-
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".PillCheckApp"
@@ -59,7 +61,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Optional full-screen alarm when the dose is late and the screen is off. -->
+        <!-- Optional full-screen alarm when a dose is due and the screen is off. -->
         <activity
             android:name=".alarm.FullScreenAlarmActivity"
             android:exported="false"
@@ -98,24 +100,18 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Detects arrival at home so a held medication reminder re-sounds on arrival." />
+                android:value="Detects arrival at home so a held medication alarm re-sounds on arrival." />
         </service>
 
-        <service
-            android:name=".data.remote.RelayMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
-
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="pillcheck_alerts" />
-
-        <!-- Bundle the barcode model with the APK: there is no Play Store install to pull it. -->
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode" />
+        <!-- Shares a CSV or PDF export through the share sheet without exposing app storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.exports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

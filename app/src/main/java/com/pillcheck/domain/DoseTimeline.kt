@@ -6,34 +6,39 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Every scheduled dose runs the same timeline:
+ * Every dose time (T) runs the same timeline:
  *
  * ```
- * T-60      early window opens; she can clear the dose from here
- * T         reminder sounds: Take now / Delay / Take at home
- * T+delay   reminder sounds again   AND   the watcher phone alerts
- * T+2*delay reminder sounds again   (watcher does not re-alert unless escalation is on)
- * ...       until a pill photo clears it
+ * T - early window   dose can be cleared early from here
+ * T                  alarm: Take now / Delay / Take at home
+ * T + delay          alarm sounds again   AND   "not taken, 30 min late" goes to the SMS list
+ * every delay after  alarm sounds again
+ * missed cutoff      alarm stops, dose logged Missed, "dose missed" goes to the SMS list
  * ```
  *
- * Both phones compute this independently from the same synced schedule, so the watcher alert
- * does not depend on the patient phone being awake, charged or online.
+ * Both windows scale to the gap between doses rather than being fixed, so two dose times close
+ * together cannot overlap and one photo can only ever clear one dose:
+ *
+ *  - **early window** = min(60 min cap, gap to the previous dose x 1/4)
+ *  - **missed cutoff** = the next dose time minus (gap to it x 1/4)
+ *
+ * With 9:00 AM and 9:00 PM doses the gap is 12 h, so the morning dose opens at 8:00 AM (capped)
+ * and is missed at 6:00 PM.
  *
  * Pure functions, no Android types: this is the part that has to be right.
  */
 object DoseTimeline {
 
-    /** The instant this slot fires on [date], or null if the slot does not run that day. */
+    /** A day with no other dose on either side still needs a finite gap. */
+    private val FALLBACK_GAP: Duration = Duration.ofHours(24)
+
     fun occurrenceOn(slot: DoseSlot, date: LocalDate, zone: ZoneId): Instant? {
         if (!slot.active) return null
         if (date.dayOfWeek !in slot.daysOfWeek) return null
         return date.atTime(slot.timeOfDay).atZone(zone).toInstant()
     }
 
-    /**
-     * First firing at or after [from]. Searches eight days so a slot that runs on a single
-     * weekday still resolves.
-     */
+    /** First firing at or after [from]. Searches eight days, so a single weekday resolves. */
     fun nextOccurrence(slot: DoseSlot, from: Instant, zone: ZoneId): Instant? {
         if (!slot.active || slot.daysOfWeek.isEmpty()) return null
         var date = from.atZone(zone).toLocalDate()
@@ -45,7 +50,6 @@ object DoseTimeline {
         return null
     }
 
-    /** Most recent firing at or before [at], used to decide which slot a photo belongs to. */
     fun previousOccurrence(slot: DoseSlot, at: Instant, zone: ZoneId): Instant? {
         if (!slot.active || slot.daysOfWeek.isEmpty()) return null
         var date = at.atZone(zone).toLocalDate()
@@ -57,96 +61,162 @@ object DoseTimeline {
         return null
     }
 
+    /** Every dose on the calendar between two instants, across all dose times. */
     fun occurrencesBetween(
-        slot: DoseSlot,
+        slots: List<DoseSlot>,
         from: Instant,
         to: Instant,
         zone: ZoneId,
-    ): List<Instant> {
-        val out = mutableListOf<Instant>()
-        var cursor = from
-        while (true) {
-            val next = nextOccurrence(slot, cursor, zone) ?: break
-            if (next.isAfter(to)) break
-            out += next
-            cursor = next.plusMillis(1)
+    ): List<Pair<DoseSlot, Instant>> {
+        val out = mutableListOf<Pair<DoseSlot, Instant>>()
+        for (slot in slots.filter { it.active }) {
+            var cursor = from
+            while (true) {
+                val next = nextOccurrence(slot, cursor, zone) ?: break
+                if (next.isAfter(to)) break
+                out += slot to next
+                cursor = next.plusMillis(1)
+            }
         }
-        return out
-    }
-
-    /** The household delay, unless the slot overrides it. */
-    fun alertDelay(slot: DoseSlot, settings: HouseholdSettings): Duration {
-        val minutes = slot.alertDelayOverrideMinutes?.let(HouseholdSettings::clampAlertDelay)
-            ?: settings.alertDelayMinutes
-        return Duration.ofMinutes(minutes.toLong())
-    }
-
-    fun earlyWindowOpensAt(slot: DoseSlot, scheduledAt: Instant): Instant =
-        scheduledAt.minusSeconds(slot.earlyWindowMinutes * 60L)
-
-    fun canClearEarly(slot: DoseSlot, scheduledAt: Instant, now: Instant): Boolean =
-        !now.isBefore(earlyWindowOpensAt(slot, scheduledAt))
-
-    /** The watcher phone's own timer. Fires once per slot unless escalation is enabled. */
-    fun watcherAlertAt(scheduledAt: Instant, delay: Duration): Instant = scheduledAt.plus(delay)
-
-    /** Second escalation, when the dose is still not logged one more delay later. */
-    fun watcherEscalationAt(scheduledAt: Instant, delay: Duration): Instant =
-        scheduledAt.plus(delay.multipliedBy(2))
-
-    /** Latest a "Take at home" hold can run before it closes out regardless of arrival. */
-    fun hardDeadlineAt(slot: DoseSlot, scheduledAt: Instant): Instant =
-        scheduledAt.plusSeconds(slot.hardDeadlineMinutes * 60L)
-
-    /**
-     * Grid-aligned repeat: T, T+delay, T+2*delay ... Used when the reminder was ignored, so a
-     * phone that was asleep catches up to the right slot instead of drifting.
-     */
-    fun nextRepeatAfter(scheduledAt: Instant, delay: Duration, after: Instant): Instant {
-        if (after.isBefore(scheduledAt)) return scheduledAt
-        val delayMs = delay.toMillis().coerceAtLeast(60_000L)
-        val elapsed = Duration.between(scheduledAt, after).toMillis()
-        val steps = elapsed / delayMs + 1
-        return scheduledAt.plusMillis(steps * delayMs)
+        return out.sortedBy { it.second }
     }
 
     /**
-     * How late a dose was when it was finally cleared, as the watcher follow-up reports it.
+     * The dose before [scheduledAt], across every dose time. Used for the gap, so a 9 AM and a
+     * 9:30 AM dose get windows that cannot touch.
      */
-    fun lateness(scheduledAt: Instant, loggedAt: Instant): Duration =
-        Duration.between(scheduledAt, loggedAt).let { if (it.isNegative) Duration.ZERO else it }
+    fun previousDose(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+    ): Pair<DoseSlot, Instant>? = slots.filter { it.active }
+        .mapNotNull { slot ->
+            previousOccurrence(slot, scheduledAt.minusMillis(1), zone)?.let { slot to it }
+        }
+        .maxByOrNull { it.second }
+
+    fun nextDose(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+    ): Pair<DoseSlot, Instant>? = slots.filter { it.active }
+        .mapNotNull { slot -> nextOccurrence(slot, scheduledAt.plusMillis(1), zone)?.let { slot to it } }
+        .minByOrNull { it.second }
+
+    fun gapBefore(slots: List<DoseSlot>, scheduledAt: Instant, zone: ZoneId): Duration =
+        previousDose(slots, scheduledAt, zone)
+            ?.let { Duration.between(it.second, scheduledAt) }
+            ?.takeIf { !it.isZero && !it.isNegative }
+            ?: FALLBACK_GAP
+
+    fun gapAfter(slots: List<DoseSlot>, scheduledAt: Instant, zone: ZoneId): Duration =
+        nextDose(slots, scheduledAt, zone)
+            ?.let { Duration.between(scheduledAt, it.second) }
+            ?.takeIf { !it.isZero && !it.isNegative }
+            ?: FALLBACK_GAP
+
+    /** min(cap, gap to the previous dose x fraction). Never overlaps the previous dose. */
+    fun earlyWindow(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+        settings: AppSettings,
+    ): Duration {
+        val scaled = gapBefore(slots, scheduledAt, zone)
+            .multipliedBy((settings.missedCutoffFraction * 1000).toLong())
+            .dividedBy(1000)
+        val cap = Duration.ofMinutes(settings.earlyWindowCapMinutes.toLong())
+        return if (scaled < cap) scaled else cap
+    }
+
+    fun earlyWindowOpensAt(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+        settings: AppSettings,
+    ): Instant = scheduledAt.minus(earlyWindow(slots, scheduledAt, zone, settings))
+
+    fun canClearEarly(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+        settings: AppSettings,
+        now: Instant,
+    ): Boolean = !now.isBefore(earlyWindowOpensAt(slots, scheduledAt, zone, settings))
 
     /**
-     * Which slot a photo taken at [now] should clear. A photo can only satisfy one slot, so
-     * when two slots sit close together the one nearest to [now] whose early window is open
-     * wins, and an already-cleared slot is skipped.
-     *
-     * @param clearedIds ids of dose events already cleared, as [DoseEvent.idFor] builds them.
+     * The dose is Missed once the next dose time is closer than (gap x fraction). The alarm
+     * stops there -- a dose that can never be cleared must not keep sounding all night.
      */
-    fun slotForPhoto(
+    fun missedCutoffAt(
+        slots: List<DoseSlot>,
+        scheduledAt: Instant,
+        zone: ZoneId,
+        settings: AppSettings,
+    ): Instant {
+        val gap = gapAfter(slots, scheduledAt, zone)
+        val margin = gap.multipliedBy((settings.missedCutoffFraction * 1000).toLong()).dividedBy(1000)
+        return scheduledAt.plus(gap).minus(margin)
+    }
+
+    /** First late text, and the first repeat, land one delay after T. */
+    fun lateAt(scheduledAt: Instant, delay: Duration): Instant = scheduledAt.plus(delay)
+
+    /**
+     * Grid-aligned repeat: T, T+delay, T+2*delay ... so a phone that was asleep catches up to
+     * the right slot instead of drifting. Never past the missed cutoff.
+     */
+    fun nextRepeatAfter(
+        scheduledAt: Instant,
+        delay: Duration,
+        after: Instant,
+        missedCutoffAt: Instant,
+    ): Instant? {
+        val candidate = if (after.isBefore(scheduledAt)) {
+            scheduledAt
+        } else {
+            val delayMs = delay.toMillis().coerceAtLeast(60_000L)
+            val elapsed = Duration.between(scheduledAt, after).toMillis()
+            scheduledAt.plusMillis((elapsed / delayMs + 1) * delayMs)
+        }
+        return candidate.takeIf { it.isBefore(missedCutoffAt) }
+    }
+
+    fun lateness(scheduledAt: Instant, takenAt: Instant): Duration =
+        Duration.between(scheduledAt, takenAt).let { if (it.isNegative) Duration.ZERO else it }
+
+    /**
+     * Which dose a photo taken at [now] belongs to. Because the windows scale to the gap, at
+     * most one dose can be open at a time, so this is a lookup rather than a guess -- but it
+     * still skips doses that are already closed.
+     */
+    fun doseForPhoto(
         slots: List<DoseSlot>,
         now: Instant,
         zone: ZoneId,
-        settings: HouseholdSettings,
-        clearedIds: Set<String>,
+        settings: AppSettings,
+        closedIds: Set<String>,
     ): Pair<DoseSlot, Instant>? {
         val candidates = mutableListOf<Pair<DoseSlot, Instant>>()
         for (slot in slots.filter { it.active }) {
-            val delay = alertDelay(slot, settings)
-            // Open doses from the recent past: still sounding, so still clearable.
+            // A dose that is sounding now.
             previousOccurrence(slot, now, zone)?.let { at ->
-                val stillOpen = now.isBefore(hardDeadlineAt(slot, at).plus(delay))
-                if (stillOpen && DoseEvent.idFor(slot.id, at) !in clearedIds) candidates += slot to at
+                val open = now.isBefore(missedCutoffAt(slots, at, zone, settings))
+                if (open && DoseEvent.idFor(slot.id, at) !in closedIds) candidates += slot to at
             }
-            // Upcoming dose inside its early window.
+            // A dose whose early window has opened.
             nextOccurrence(slot, now, zone)?.let { at ->
-                if (canClearEarly(slot, at, now) && DoseEvent.idFor(slot.id, at) !in clearedIds) {
+                if (canClearEarly(slots, at, zone, settings, now) &&
+                    DoseEvent.idFor(slot.id, at) !in closedIds
+                ) {
                     candidates += slot to at
                 }
             }
         }
-        return candidates.minByOrNull { (_, at) ->
-            Duration.between(at, now).abs().toMillis()
-        }
+        return candidates.minByOrNull { (_, at) -> Duration.between(at, now).abs().toMillis() }
     }
+
+    /** The first dose of [date], used to time the refill pop-ups. */
+    fun firstDoseOf(slots: List<DoseSlot>, date: LocalDate, zone: ZoneId): Instant? =
+        slots.filter { it.active }.mapNotNull { occurrenceOn(it, date, zone) }.minOrNull()
 }

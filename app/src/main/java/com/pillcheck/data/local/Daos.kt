@@ -16,6 +16,12 @@ data class SlotWithItems(
     val items: List<DoseSlotItemEntity>,
 )
 
+data class EventWithLines(
+    @Embedded val event: DoseEventEntity,
+    @Relation(parentColumn = "id", entityColumn = "eventId")
+    val lines: List<DoseLineEntity>,
+)
+
 @Dao
 interface MedicationDao {
     @Upsert
@@ -27,11 +33,20 @@ interface MedicationDao {
     @Query("SELECT * FROM medications ORDER BY name")
     suspend fun all(): List<MedicationEntity>
 
+    @Query("SELECT * FROM medications WHERE active = 1")
+    suspend fun active(): List<MedicationEntity>
+
     @Query("SELECT * FROM medications WHERE id = :id")
     suspend fun byId(id: String): MedicationEntity?
 
     @Query("UPDATE medications SET active = 0 WHERE id = :id")
     suspend fun deactivate(id: String)
+
+    @Query("UPDATE medications SET countOnHand = :count WHERE id = :id")
+    suspend fun setCount(id: String, count: Double)
+
+    @Query("UPDATE medications SET refillPromptedOn = :epochDay WHERE id = :id")
+    suspend fun setRefillPromptedOn(id: String, epochDay: Long?)
 
     @Upsert
     suspend fun upsertReference(reference: MedReferenceEntity)
@@ -39,11 +54,14 @@ interface MedicationDao {
     @Query("SELECT * FROM med_references")
     suspend fun allReferences(): List<MedReferenceEntity>
 
-    @Query("SELECT * FROM med_references WHERE medId = :medId ORDER BY capturedAt")
-    suspend fun referencesFor(medId: String): List<MedReferenceEntity>
-
     @Query("SELECT COUNT(*) FROM med_references WHERE medId = :medId")
     suspend fun referenceCount(medId: String): Int
+
+    @Query("SELECT medId, COUNT(*) AS count FROM med_references GROUP BY medId")
+    suspend fun referenceCounts(): List<ReferenceCount>
+
+    @Query("SELECT * FROM med_references WHERE medId = :medId ORDER BY capturedAt")
+    suspend fun referencesFor(medId: String): List<MedReferenceEntity>
 
     @Query("DELETE FROM med_references WHERE medId = :medId")
     suspend fun clearReferences(medId: String)
@@ -60,6 +78,8 @@ interface MedicationDao {
     @Query("SELECT * FROM lookalike_pairs")
     suspend fun lookalikes(): List<LookalikePairEntity>
 }
+
+data class ReferenceCount(val medId: String, val count: Int)
 
 @Dao
 interface ScheduleDao {
@@ -80,16 +100,12 @@ interface ScheduleDao {
     }
 
     @Transaction
-    @Query("SELECT * FROM dose_slots WHERE active = 1 ORDER BY minuteOfDay, sortOrder")
+    @Query("SELECT * FROM dose_slots WHERE active = 1 ORDER BY minuteOfDay")
     fun observeActiveSlots(): Flow<List<SlotWithItems>>
 
     @Transaction
-    @Query("SELECT * FROM dose_slots WHERE active = 1 ORDER BY minuteOfDay, sortOrder")
+    @Query("SELECT * FROM dose_slots WHERE active = 1 ORDER BY minuteOfDay")
     suspend fun activeSlots(): List<SlotWithItems>
-
-    @Transaction
-    @Query("SELECT * FROM dose_slots ORDER BY minuteOfDay, sortOrder")
-    suspend fun allSlots(): List<SlotWithItems>
 
     @Transaction
     @Query("SELECT * FROM dose_slots WHERE id = :id")
@@ -97,109 +113,180 @@ interface ScheduleDao {
 
     @Query("UPDATE dose_slots SET active = 0 WHERE id = :id")
     suspend fun deactivate(id: String)
-
-    @Query("DELETE FROM dose_slots WHERE id NOT IN (:keepIds)")
-    suspend fun deleteSlotsNotIn(keepIds: List<String>)
-
-    @Upsert
-    suspend fun upsertChange(change: ScheduleChangeEntity)
-
-    @Query("SELECT * FROM schedule_changes ORDER BY changedAt DESC LIMIT 100")
-    fun observeChanges(): Flow<List<ScheduleChangeEntity>>
-
-    @Query("SELECT * FROM schedule_changes WHERE synced = 0")
-    suspend fun unsyncedChanges(): List<ScheduleChangeEntity>
-
-    @Query("UPDATE schedule_changes SET synced = 1 WHERE id = :id")
-    suspend fun markChangeSynced(id: String)
 }
 
 @Dao
-interface DoseEventDao {
+interface DoseLogDao {
     @Upsert
-    suspend fun upsert(event: DoseEventEntity)
+    suspend fun upsertEvent(event: DoseEventEntity)
 
+    @Upsert
+    suspend fun upsertLines(lines: List<DoseLineEntity>)
+
+    @Transaction
+    suspend fun saveEvent(event: DoseEventEntity, lines: List<DoseLineEntity>) {
+        upsertEvent(event)
+        if (lines.isNotEmpty()) upsertLines(lines)
+    }
+
+    @Transaction
     @Query("SELECT * FROM dose_events WHERE id = :id")
-    suspend fun byId(id: String): DoseEventEntity?
+    suspend fun byId(id: String): EventWithLines?
 
-    @Query("SELECT * FROM dose_events WHERE slotId = :slotId AND scheduledAt = :scheduledAt")
-    suspend fun forSlotAt(slotId: String, scheduledAt: Long): DoseEventEntity?
-
+    @Transaction
     @Query(
         "SELECT * FROM dose_events WHERE scheduledAt >= :from AND scheduledAt < :to " +
             "ORDER BY scheduledAt",
     )
-    fun observeBetween(from: Long, to: Long): Flow<List<DoseEventEntity>>
+    fun observeBetween(from: Long, to: Long): Flow<List<EventWithLines>>
 
+    @Transaction
     @Query(
-        "SELECT * FROM dose_events WHERE (loggedAt >= :from OR scheduledAt >= :from) " +
-            "ORDER BY COALESCE(scheduledAt, loggedAt) DESC LIMIT 500",
+        "SELECT * FROM dose_events WHERE scheduledAt >= :from AND scheduledAt < :to " +
+            "ORDER BY scheduledAt",
     )
-    fun observeHistorySince(from: Long): Flow<List<DoseEventEntity>>
+    suspend fun between(from: Long, to: Long): List<EventWithLines>
 
-    @Query("SELECT * FROM dose_events WHERE status IN (:statuses)")
-    suspend fun withStatus(statuses: List<String>): List<DoseEventEntity>
+    @Transaction
+    @Query("SELECT * FROM dose_events ORDER BY scheduledAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<EventWithLines>>
 
-    @Query("SELECT id FROM dose_events WHERE status IN (:clearedStatuses)")
-    suspend fun clearedIds(clearedStatuses: List<String>): List<String>
+    @Transaction
+    @Query("SELECT * FROM dose_events WHERE scheduledAt < :before ORDER BY scheduledAt DESC LIMIT 1")
+    suspend fun mostRecentBefore(before: Long): EventWithLines?
 
-    @Query("SELECT * FROM dose_events WHERE synced = 0 ORDER BY COALESCE(loggedAt, scheduledAt)")
-    suspend fun unsynced(): List<DoseEventEntity>
+    @Query("SELECT id FROM dose_events")
+    suspend fun allIds(): List<String>
 
-    @Query("UPDATE dose_events SET synced = 1, serverTime = :serverTime WHERE id = :id")
-    suspend fun markSynced(id: String, serverTime: Long?)
+    @Query("SELECT COUNT(*) FROM dose_events")
+    suspend fun count(): Int
+}
 
-    @Query("SELECT * FROM dose_events WHERE photoUri IS NOT NULL AND loggedAt < :before")
-    suspend fun photosOlderThan(before: Long): List<DoseEventEntity>
+@Dao
+interface AlarmStateDao {
+    @Upsert
+    suspend fun upsert(state: AlarmStateEntity)
 
-    @Query("UPDATE dose_events SET photoUri = NULL WHERE id = :id")
-    suspend fun clearPhoto(id: String)
+    @Query("SELECT * FROM alarm_state WHERE eventId = :eventId")
+    suspend fun byId(eventId: String): AlarmStateEntity?
 
-    @Query("DELETE FROM dose_events")
+    @Query("SELECT * FROM alarm_state")
+    suspend fun all(): List<AlarmStateEntity>
+
+    @Query("SELECT * FROM alarm_state")
+    fun observeAll(): Flow<List<AlarmStateEntity>>
+
+    @Query("SELECT * FROM alarm_state WHERE waitingForHome = 1")
+    suspend fun waitingForHome(): List<AlarmStateEntity>
+
+    @Query("DELETE FROM alarm_state WHERE eventId = :eventId")
+    suspend fun delete(eventId: String)
+
+    @Query("DELETE FROM alarm_state")
     suspend fun deleteAll()
 }
 
 @Dao
-interface HouseholdDao {
+interface DoseSignatureDao {
     @Upsert
-    suspend fun upsert(household: HouseholdEntity)
+    suspend fun upsert(signature: DoseSignatureEntity)
 
-    @Query("SELECT * FROM household LIMIT 1")
-    fun observe(): Flow<HouseholdEntity?>
+    @Query("SELECT * FROM dose_signatures WHERE slotId = :slotId")
+    suspend fun bySlot(slotId: String): DoseSignatureEntity?
 
-    @Query("SELECT * FROM household LIMIT 1")
-    suspend fun current(): HouseholdEntity?
-
-    @Query("DELETE FROM household")
-    suspend fun clear()
+    @Query("DELETE FROM dose_signatures WHERE slotId = :slotId")
+    suspend fun delete(slotId: String)
 }
 
 @Dao
-interface HomeDao {
+interface PlaceDao {
     @Upsert
-    suspend fun upsert(place: HomePlaceEntity)
+    suspend fun upsert(place: PlaceEntity)
 
-    @Query("SELECT * FROM home_places ORDER BY isTrip, createdAt DESC")
-    fun observeAll(): Flow<List<HomePlaceEntity>>
+    @Query("SELECT * FROM places ORDER BY isTravel, createdAt DESC")
+    fun observeAll(): Flow<List<PlaceEntity>>
 
-    @Query("SELECT * FROM home_places")
-    suspend fun all(): List<HomePlaceEntity>
+    @Query("SELECT * FROM places")
+    suspend fun all(): List<PlaceEntity>
 
-    @Query("SELECT * FROM home_places WHERE isTrip = 0 LIMIT 1")
-    suspend fun realHome(): HomePlaceEntity?
+    @Query("SELECT * FROM places WHERE isTravel = 0 LIMIT 1")
+    suspend fun home(): PlaceEntity?
 
-    @Query("DELETE FROM home_places WHERE id = :id")
+    @Query("SELECT * FROM places WHERE isTravel = 1 LIMIT 1")
+    suspend fun travelHome(): PlaceEntity?
+
+    @Query("DELETE FROM places WHERE id = :id")
     suspend fun delete(id: String)
 
-    @Query("DELETE FROM home_places WHERE isTrip = 1 AND expiresAt IS NOT NULL AND expiresAt < :now")
-    suspend fun purgeExpiredTrips(now: Long)
+    @Query("DELETE FROM places WHERE isTravel = 1")
+    suspend fun clearTravelHomes()
 
     @Upsert
-    suspend fun upsertPrompt(prompt: TripPromptEntity)
+    suspend fun upsertPrompt(prompt: TravelPromptEntity)
 
-    @Query("SELECT * FROM trip_prompts WHERE wifiSsid = :ssid")
-    suspend fun prompt(ssid: String): TripPromptEntity?
+    @Query("SELECT * FROM travel_prompts WHERE locationKey = :key")
+    suspend fun prompt(key: String): TravelPromptEntity?
+}
 
-    @Query("SELECT MAX(promptedAt) FROM trip_prompts")
-    suspend fun lastPromptAt(): Long?
+@Dao
+interface OrganizerDao {
+    @Upsert
+    suspend fun upsert(organizer: OrganizerEntity)
+
+    @Query("SELECT * FROM organizer WHERE id = 1")
+    fun observe(): Flow<OrganizerEntity?>
+
+    @Query("SELECT * FROM organizer WHERE id = 1")
+    suspend fun current(): OrganizerEntity?
+
+    @Upsert
+    suspend fun upsertCompartments(compartments: List<OrganizerCompartmentEntity>)
+
+    @Query("DELETE FROM organizer_compartments")
+    suspend fun clearCompartments()
+
+    @Query("SELECT * FROM organizer_compartments ORDER BY dayIndex, orderIndex")
+    suspend fun compartments(): List<OrganizerCompartmentEntity>
+
+    @Query("SELECT * FROM organizer_compartments ORDER BY dayIndex, orderIndex")
+    fun observeCompartments(): Flow<List<OrganizerCompartmentEntity>>
+
+    @Query("UPDATE organizer_compartments SET needsRecheck = :needsRecheck WHERE slotId = :slotId")
+    suspend fun markSlotForRecheck(slotId: String, needsRecheck: Boolean)
+
+    @Query("UPDATE organizer_compartments SET needsRecheck = 0")
+    suspend fun clearRechecks()
+}
+
+@Dao
+interface SmsDao {
+    @Upsert
+    suspend fun upsertRecipient(recipient: SmsRecipientEntity)
+
+    @Query("SELECT * FROM sms_recipients ORDER BY label, number")
+    fun observeRecipients(): Flow<List<SmsRecipientEntity>>
+
+    @Query("SELECT * FROM sms_recipients")
+    suspend fun recipients(): List<SmsRecipientEntity>
+
+    @Query("DELETE FROM sms_recipients WHERE id = :id")
+    suspend fun deleteRecipient(id: String)
+
+    @Upsert
+    suspend fun upsertOutbound(text: OutboundTextEntity)
+
+    @Query("SELECT * FROM outbound_texts WHERE sentAt IS NULL ORDER BY queuedAt LIMIT 100")
+    suspend fun pending(): List<OutboundTextEntity>
+
+    @Query("UPDATE outbound_texts SET sentAt = :sentAt WHERE id = :id")
+    suspend fun markSent(id: String, sentAt: Long)
+
+    @Query("UPDATE outbound_texts SET attempts = attempts + 1, lastError = :error WHERE id = :id")
+    suspend fun markAttempt(id: String, error: String?)
+
+    @Query("DELETE FROM outbound_texts WHERE sentAt IS NOT NULL AND sentAt < :before")
+    suspend fun purgeSent(before: Long)
+
+    @Query("SELECT * FROM outbound_texts ORDER BY queuedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<OutboundTextEntity>>
 }

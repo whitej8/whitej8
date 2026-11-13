@@ -5,14 +5,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// The relay (Firestore + FCM) needs a google-services.json. The app is designed to run
-// without it -- pairing and relay simply report "not configured" -- so the plugin is only
-// applied when the file is actually present. See README "Firebase setup".
-val googleServicesFile = file("google-services.json")
-if (googleServicesFile.exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 android {
     namespace = "com.pillcheck"
     compileSdk = 35
@@ -24,7 +16,14 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "RELAY_CONFIGURED", googleServicesFile.exists().toString())
+
+        // Where the in-app updater looks for a release manifest. Overridable in Settings; see
+        // update/UpdateChecker.kt for the JSON shape.
+        buildConfigField(
+            "String",
+            "DEFAULT_UPDATE_MANIFEST_URL",
+            "\"https://example.invalid/pillcheck/latest.json\"",
+        )
     }
 
     buildTypes {
@@ -92,15 +91,8 @@ dependencies {
     implementation(libs.camerax.view)
 
     implementation(libs.mediapipe.tasks.vision)
-    implementation(libs.mlkit.barcode.scanning)
     implementation(libs.play.services.location)
-    implementation(libs.zxing.core)
     implementation(libs.androidx.biometric)
-
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
