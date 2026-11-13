@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Pill Check</string>
+
+    <string name="channel_reminder_name">Dose reminders</string>
+    <string name="channel_reminder_desc">Sounds at each dose time and every alert delay until a pill photo clears it.</string>
+    <string name="channel_alerts_name">Late alerts</string>
+    <string name="channel_alerts_desc">Fires on the watcher phone when a dose runs past the alert delay.</string>
+    <string name="channel_status_name">Status</string>
+    <string name="channel_status_desc">Quiet notices: pairing changes, schedule changes, home monitoring.</string>
+
+    <string name="action_take_now">Take now</string>
+    <string name="action_delay">Delay</string>
+    <string name="action_take_at_home">Take at home</string>
+    <string name="action_im_home">I\'m home</string>
+
+    <string name="limit_note">A photo proves the right pills were in hand at that time, not that they were swallowed.</string>
+    <string name="label_authority">The bottle label is the authority. This check is a cross-check against your own enrollment, not a pharmacist.</string>
+</resources>
