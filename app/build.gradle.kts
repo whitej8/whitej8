@@ -5,6 +5,14 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+/**
+ * The release-candidate tag. Change this one line to cut the next build: it drives the version
+ * name, the launcher label, and -- after running `python3 tools/make_launcher_icons.py rc002` --
+ * the badge on the icon itself. Pill Check is sideloaded, so the icon and the label are the only
+ * places the build number is visible on the phone.
+ */
+val releaseCandidate = "rc001"
+
 android {
     namespace = "com.pillcheck"
     compileSdk = 35
@@ -15,7 +23,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        versionNameSuffix = "-$releaseCandidate"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Shown under the icon in the launcher, and in Settings.
+        resValue("string", "app_label", "Pill Check $releaseCandidate")
+        resValue("string", "rc_tag", releaseCandidate)
 
         // Where the in-app updater looks for a release manifest. Overridable in Settings; see
         // update/UpdateChecker.kt for the JSON shape.

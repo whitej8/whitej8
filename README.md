@@ -36,6 +36,35 @@ Everything else is detail.
 Sideloaded only — no Play Store listing, which is what lets it take `USE_EXACT_ALARM` on install.
 Min SDK 29, target 35, built for a Moto G 2026. No server, no account, no second app.
 
+### Which build is on the phone
+
+Sideloading means no store listing and no version anywhere in the launcher, so the
+release-candidate tag is stamped where it can actually be seen:
+
+- **on the launcher icon**, as a badge (`rc001`)
+- **under the icon**, as the label ("Pill Check rc001")
+- in Settings, as the installed version (`0.1.0-rc001`)
+
+All three come from one line in `app/build.gradle.kts`:
+
+```kotlin
+val releaseCandidate = "rc001"
+```
+
+Change it, re-run the icon generator, and rebuild:
+
+```bash
+python3 tools/make_launcher_icons.py rc002
+```
+
+The generator lays the artwork out on the adaptive icon's 108dp canvas and checks two things
+before writing anything: that nothing falls outside the 72dp safe circle, so the badge cannot be
+clipped by one launcher's mask and not another's, and that the tag is still readable at launcher
+size rather than quietly shrunk into illegibility. A tag too long for the badge is refused.
+
+Themed ("monochrome") icons are tinted to a single colour, so the badge would be unreadable
+there; that layer stays the plain pill mark and the tag shows in the label instead.
+
 ### Optional model assets
 
 `app/src/main/assets/` is checked at runtime for two TFLite models:

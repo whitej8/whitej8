@@ -1,4 +1,6 @@
 <resources>
+    <!-- The launcher label is generated in build.gradle.kts as app_label, so it can carry the
+         release-candidate tag. This is the plain product name, for anywhere that wants it. -->
     <string name="app_name">Pill Check</string>
 
     <string name="channel_alarm_name">Dose alarm</string>

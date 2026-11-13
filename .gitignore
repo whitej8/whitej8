@@ -10,3 +10,7 @@ captures/
 app/google-services.json
 *.jks
 *.keystore
+
+# Python bytecode from tools/
+__pycache__/
+*.pyc

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <!-- Badged with the release-candidate tag: this app is sideloaded, so the icon is the only
+         place the build is visible in the launcher. Regenerate with
+         tools/make_launcher_icons.py. -->
+    <foreground android:drawable="@mipmap/ic_launcher_fg" />
+    <!-- Themed icons are tinted to a single colour, so the badge would be unreadable there.
+         The monochrome layer stays the plain pill mark; the RC tag still shows in the label. -->
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
