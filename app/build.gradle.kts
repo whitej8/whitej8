@@ -39,6 +39,19 @@ android {
         )
     }
 
+    // MediaPipe ships ~42 MB of native libraries across four CPU architectures, and a sideloaded
+    // APK only ever has to run on the phones in front of you. Splitting per ABI gives an
+    // arm64 APK for the phone (every Android phone sold for years, the Moto G 2026 included)
+    // and an x86_64 one for the emulator, instead of one download carrying all four.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

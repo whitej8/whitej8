@@ -28,10 +28,25 @@ Everything else is detail.
 ## Running it
 
 ```bash
-./gradlew assembleDebug
-./gradlew testDebugUnitTest
+./gradlew assembleDebug          # per-ABI debug APKs
+./gradlew testDebugUnitTest      # 115 logic tests
 ./gradlew installDebug
 ```
+
+Needs an Android SDK with platform 35 and build-tools 35; point `local.properties` at it with
+`sdk.dir=...`. The build produces one APK per CPU architecture rather than one carrying all
+four, because MediaPipe ships about 42 MB of native libraries and a sideloaded app only ever has
+to run on the phones in front of you:
+
+| Output | Size | For |
+| --- | --- | --- |
+| `app-arm64-v8a-debug.apk` | 84 MB | the phone |
+| `app-x86_64-debug.apk` | 70 MB | the emulator |
+
+Most of what is left is unminified debug dex. A release build shrinks it substantially, but it
+needs a signing keystore — and since the updater relies on every release carrying the *same*
+signature, that keystore has to be yours, created once and kept out of the repository
+(`*.jks` and `*.keystore` are gitignored).
 
 Sideloaded only — no Play Store listing, which is what lets it take `USE_EXACT_ALARM` on install.
 Min SDK 29, target 35, built for a Moto G 2026. No server, no account, no second app.
@@ -237,23 +252,28 @@ in Doze, geofence dwell, real SMS delivery, `PackageInstaller`.
 
 ## What has been verified, and what has not
 
-This was written in a Linux container with no Android SDK (`dl.google.com` is unreachable from
-it), so **the Android build has not been compiled here**. What was actually run:
+**The app compiles.** `./gradlew assembleDebug` is green, with zero compile errors, and the APK
+has been inspected rather than just assumed: package `com.pillcheck.debug`, version
+`0.1.0-rc001`, label "Pill Check rc001", targetSdk 35, arm64-only native code in the arm64 split,
+and the SMS, camera, exact-alarm and background-location permissions all present.
 
-- The pure-Kotlin layer — `domain/`, and the parts of `vision/`, `sms/` and `export/` that have no
-  Android dependency — was compiled and its **115 tests run green** in a JVM-only project built
-  from those exact files.
-- Those tests caught two real defects. The quality gate reported "can't see the medicines" for a
-  frame that was simply too dark, because finding them needs light; exposure is now checked first.
-  And the "pills are touching" heuristic fired on a lone capsule, because a single elongated blob
-  looks like two tablets stuck together; it now uses the dose's expected count and a circularity
-  threshold chosen from the actual numbers (a round tablet is above 0.9, a capsule about 0.8, two
-  touching rounds about 0.6, a merged strip about 0.5).
-- The Android-only code was cross-checked by script for unresolved internal imports, missing
-  Compose imports and missing `AppGraph` members, but it has not seen a compiler.
+**115 unit tests pass**, over the pure-Kotlin layer: `domain/`, and the parts of `vision/`,
+`sms/` and `export/` with no Android dependency.
 
-Expect the logic to be right, and expect a short pass on Android-side compile details the first
-time `./gradlew assembleDebug` runs with the SDK present.
+Four defects were found by actually building and running rather than by reading:
+
+- the quality gate reported "can't see the medicines" for a frame that was simply too dark,
+  because finding them needs light; exposure is now checked first
+- the "pills are touching" heuristic fired on a lone capsule, because one elongated blob looks
+  like two tablets stuck together; it now uses the dose's expected count and a circularity
+  threshold taken from the real numbers
+- `PrimaryAction` declared `onClick` before its optional parameters, so a trailing lambda could
+  not bind to it and every `PrimaryAction("x") { ... }` call site failed to compile
+- `FillCameraScreen` called a suspend function inside an ordinary lambda
+
+**Not verified, because it needs a phone:** CameraX capture, MediaPipe accuracy, exact alarms
+firing in Doze, geofence dwell, real SMS delivery, and `PackageInstaller`. Nothing here has run
+on a device.
 
 ---
 
