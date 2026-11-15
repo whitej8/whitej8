@@ -60,13 +60,18 @@ release-candidate tag is stamped where it can actually be seen:
 - **under the icon**, as the label ("Pill Check rc001")
 - in Settings, as the installed version (`0.1.0-rc001`)
 
-All three come from one line in `app/build.gradle.kts`:
+All of them, plus the version code, come from one line in `app/build.gradle.kts`:
 
 ```kotlin
-val releaseCandidate = "rc001"
+val releaseCandidate = "rc002"
 ```
 
-Change it, re-run the icon generator, and rebuild:
+**A candidate is a build that went onto a device.** Bump it once the current one has actually
+been installed and tried — not for every compile. A build that never left the machine was never
+a candidate for anything, and spending numbers on those makes the tag meaningless, which is the
+whole reason for stamping it on the icon.
+
+When you do bump it, re-run the icon generator and rebuild:
 
 ```bash
 python3 tools/make_launcher_icons.py rc002

@@ -6,12 +6,18 @@ plugins {
 }
 
 /**
- * The release-candidate tag. Change this one line to cut the next build: it drives the version
- * name, the launcher label, and -- after running `python3 tools/make_launcher_icons.py rc002` --
- * the badge on the icon itself. Pill Check is sideloaded, so the icon and the label are the only
- * places the build number is visible on the phone.
+ * The release-candidate tag.
+ *
+ * **A candidate is a build that went onto a device.** Bump this only once the current one has
+ * actually been installed and tried -- not for every compile. A build that never left the
+ * machine was never a candidate for anything, and burning numbers on those makes the tag
+ * meaningless, which defeats the point of stamping it on the icon.
+ *
+ * It drives the version code, the version name, the launcher label, and -- after running
+ * `python3 tools/make_launcher_icons.py rc003` -- the badge on the icon. Pill Check is
+ * sideloaded, so the icon and the label are the only places it is visible on the phone.
  */
-val releaseCandidate = "rc004"
+val releaseCandidate = "rc002"
 
 android {
     namespace = "com.pillcheck"
@@ -21,7 +27,11 @@ android {
         applicationId = "com.pillcheck"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        // Derived from the tag, so each candidate is a distinct version to Android rather than
+        // every build being version 1. The updater compares version codes, so without this it
+        // could never offer an update, and `adb install -r` of an older candidate would look
+        // like a reinstall rather than the downgrade it is.
+        versionCode = releaseCandidate.filter(Char::isDigit).toInt()
         versionName = "0.1.0"
         versionNameSuffix = "-$releaseCandidate"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
