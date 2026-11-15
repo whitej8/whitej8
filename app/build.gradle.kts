@@ -11,7 +11,7 @@ plugins {
  * the badge on the icon itself. Pill Check is sideloaded, so the icon and the label are the only
  * places the build number is visible on the phone.
  */
-val releaseCandidate = "rc001"
+val releaseCandidate = "rc002"
 
 android {
     namespace = "com.pillcheck"

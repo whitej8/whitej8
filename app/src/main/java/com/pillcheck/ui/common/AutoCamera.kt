@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -117,6 +118,15 @@ fun AutoCamera(
                 },
             )
         }
+    }
+
+    // Auto-capture waits for her to hold still, so she is handling pills rather than touching
+    // the screen -- and the display timeout runs out from under her, locking the phone
+    // mid-dose. Hold the screen awake for as long as the camera is open.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
 
     DisposableEffect(lifecycleOwner) {
