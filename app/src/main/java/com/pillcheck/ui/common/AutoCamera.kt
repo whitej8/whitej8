@@ -1,7 +1,14 @@
 package com.pillcheck.ui.common
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -16,14 +23,20 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -93,6 +106,66 @@ fun AutoCamera(
     val executor = remember { ContextCompat.getMainExecutor(context) }
     val reportError = onError
 
+    // Setup offers the camera permission but does not force it, and nothing used to re-ask
+    // here, so arriving without it produced a black preview and no explanation. Ask at the
+    // moment the camera is actually needed, which is also when the reason is obvious.
+    var cameraGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var cameraRefused by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        cameraGranted = granted
+        cameraRefused = !granted
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraGranted) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    if (!cameraGranted) {
+        Column(
+            modifier = modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("The camera is needed here", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (cameraRefused) {
+                    "Pill Check can't check a dose without it. If the prompt stopped appearing, " +
+                        "turn the camera on for Pill Check in Android's app settings."
+                } else {
+                    "The photo is the proof, and it is never stored."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.height(24.dp))
+            PrimaryAction("Allow the camera") {
+                permissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+            if (cameraRefused) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Open app settings") }
+            }
+        }
+        return
+    }
+
     val controller = remember {
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
@@ -100,6 +173,8 @@ fun AutoCamera(
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
     }
+
+    var autoCaptureAvailable by remember { mutableStateOf(true) }
 
     val capture: () -> Unit = remember {
         {
@@ -136,7 +211,21 @@ fun AutoCamera(
         }
         state.analyzer = analyzer
         controller.setImageAnalysisAnalyzer(executor, analyzer)
-        controller.bindToLifecycle(lifecycleOwner)
+
+        // Preview, still capture and frame analysis at once is not guaranteed on every camera,
+        // and a failed bind is silent: the preview simply stays black. Drop frame analysis if
+        // the three of them will not bind, which costs auto-capture but leaves a working
+        // camera and a shutter rather than a dead screen.
+        val bound = runCatching { controller.bindToLifecycle(lifecycleOwner) }.isSuccess
+        if (!bound) {
+            controller.clearImageAnalysisAnalyzer()
+            state.analyzer = null
+            controller.setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            runCatching { controller.bindToLifecycle(lifecycleOwner) }
+                .onFailure { reportError("This phone's camera could not be opened.") }
+                .onSuccess { autoCaptureAvailable = false }
+        }
+
         onDispose {
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
@@ -188,7 +277,7 @@ fun AutoCamera(
                 CircularProgressIndicator(color = Color.White)
             } else {
                 OutlinedButton(onClick = capture, modifier = Modifier.fillMaxWidth()) {
-                    Text("Take it now")
+                    Text(if (autoCaptureAvailable) "Take it now" else "Tap to take the photo")
                 }
             }
         }
