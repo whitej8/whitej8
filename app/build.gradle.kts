@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -134,4 +136,62 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+}
+
+/**
+ * Build and push to the phone in one command, with no APK to download and move by hand:
+ *
+ *     ./gradlew installOnPhone -Pdevice=192.168.0.104:35307
+ *
+ * The device can also come from ANDROID_SERIAL, or be left out entirely when exactly one is
+ * attached. A host:port is connected first, so a phone on wireless debugging needs no separate
+ * `adb connect` -- though it does need to have been paired once already.
+ *
+ * This exists because `installDebug` picks its own device, and a phone on wireless debugging
+ * usually shows up twice (once over IP, once over mDNS), which makes that ambiguous.
+ */
+tasks.register("installOnPhone") {
+    group = "install"
+    description = "Build the arm64 debug APK and install it on a wireless or USB device."
+    dependsOn("assembleDebug")
+
+    doLast {
+        val windows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+        val adb = File(
+            android.sdkDirectory,
+            "platform-tools/adb" + if (windows) ".exe" else "",
+        )
+        check(adb.exists()) { "adb not found at $adb -- check sdk.dir in local.properties" }
+
+        val apk = layout.buildDirectory
+            .file("outputs/apk/debug/app-arm64-v8a-debug.apk").get().asFile
+        check(apk.exists()) { "APK not found at $apk" }
+
+        val device = (findProperty("device") as String?) ?: System.getenv("ANDROID_SERIAL")
+
+        fun adb(vararg args: String): String {
+            val command = buildList {
+                add(adb.absolutePath)
+                if (device != null) { add("-s"); add(device) }
+                addAll(args)
+            }
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText().trim()
+            process.waitFor()
+            return output
+        }
+
+        // A host:port needs connecting; a USB serial does not.
+        if (device != null && device.contains(':')) {
+            val connect = ProcessBuilder(adb.absolutePath, "connect", device)
+                .redirectErrorStream(true).start()
+            logger.lifecycle(connect.inputStream.bufferedReader().readText().trim())
+            connect.waitFor()
+        }
+
+        logger.lifecycle("Installing ${apk.name} (${apk.length() / 1_048_576} MB)...")
+        val result = adb("install", "-r", apk.absolutePath)
+        logger.lifecycle(result)
+        check(result.contains("Success")) { "Install failed: $result" }
+    }
 }
