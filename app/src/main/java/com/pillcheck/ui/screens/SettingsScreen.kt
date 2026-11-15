@@ -1,5 +1,8 @@
 package com.pillcheck.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,6 +38,7 @@ import com.pillcheck.domain.AlertType
 import com.pillcheck.domain.AppSettings
 import com.pillcheck.domain.SmsRecipient
 import com.pillcheck.ui.common.Caption
+import com.pillcheck.ui.common.PermissionWatch
 import com.pillcheck.ui.common.SectionCard
 import com.pillcheck.ui.common.SettingToggle
 import com.pillcheck.update.UpdateChecker
@@ -62,6 +66,13 @@ fun SettingsScreen(onBack: () -> Unit) {
     var newLabel by remember { mutableStateOf("") }
     var updateUrl by remember { mutableStateOf<String?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+
+    // Adding a number is the moment the SMS permission starts to matter, so ask here rather
+    // than relying on a button in setup that is easy to tap past.
+    var smsGranted by remember { mutableStateOf(PermissionWatch.smsGranted(context)) }
+    val smsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { smsGranted = it }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -196,6 +207,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         graph.sms.add(newNumber, newLabel)
                         newNumber = ""
                         newLabel = ""
+                        if (!smsGranted) smsLauncher.launch(Manifest.permission.SEND_SMS)
                     }
                 },
                 enabled = newNumber.filter(Char::isDigit).length >= 7,
@@ -203,6 +215,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             ) { Text("Add to the SMS list") }
             Spacer(Modifier.height(8.dp))
             Caption("Texts include medicine names. Recipients need nothing installed.")
+            if (recipients.isNotEmpty() && !smsGranted) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Texts are not allowed, so nothing will reach this list.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { smsLauncher.launch(Manifest.permission.SEND_SMS) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Allow texts") }
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -215,9 +240,18 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
             SettingToggle(
                 title = "Full-screen alarm",
-                subtitle = "Takes over the lock screen at dose time. Needs a system permission.",
+                subtitle = "Takes over the lock screen at dose time.",
                 checked = settings.fullScreenAlarm,
-                onCheckedChange = { scope.launch { graph.settings.setFullScreenAlarm(it) } },
+                onCheckedChange = { wanted ->
+                    scope.launch { graph.settings.setFullScreenAlarm(wanted) }
+                    // Android 14 reserves this for clocks and diallers unless it is granted by
+                    // hand, so send her straight there rather than leaving a toggle that lies.
+                    if (wanted && !PermissionWatch.canUseFullScreenIntent(context)) {
+                        PermissionWatch.fullScreenIntentSettings(context)?.let { intent ->
+                            runCatching { context.startActivity(intent) }
+                        }
+                    }
+                },
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -278,6 +312,23 @@ fun SettingsScreen(onBack: () -> Unit) {
             updateStatus?.let {
                 Spacer(Modifier.height(8.dp))
                 Caption(it)
+            }
+            if (!PermissionWatch.canInstallPackages(context)) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Android will not let Pill Check install an update until you allow it to.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(PermissionWatch.installSources(context))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Allow installing updates") }
             }
             Spacer(Modifier.height(8.dp))
             Caption("Installed: ${graph.updates.currentVersionName}")

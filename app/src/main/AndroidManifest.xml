@@ -30,7 +30,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- No BLUETOOTH_CONNECT: the spec lists a home Bluetooth device as a detection method,
+         but none is implemented, and asking for a permission nothing uses is worse than not
+         having the feature. Add it back with the code that needs it. -->
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

@@ -32,6 +32,7 @@ import com.pillcheck.domain.DoseSlot
 import com.pillcheck.domain.DoseStatus
 import com.pillcheck.domain.DoseTimeline
 import com.pillcheck.ui.common.Caption
+import com.pillcheck.ui.common.PermissionBanners
 import com.pillcheck.ui.common.PrimaryAction
 import com.pillcheck.ui.common.SectionCard
 import com.pillcheck.ui.common.StatusLine
@@ -125,9 +126,21 @@ fun TodayScreen(
         value = graph.medications.refillsDue(daily, today)
     }
 
+    val recipientCount by produceState(initialValue = 0) {
+        graph.sms.observeRecipients().collect { value = it.size }
+    }
+    val exactAlarms = remember(now) { graph.alarms.canScheduleExact }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text("Today", style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(12.dp))
+
+        // Anything revoked since setup that would stop a dose being noticed.
+        PermissionBanners(
+            hasRecipients = recipientCount > 0,
+            exactAlarms = exactAlarms,
+            fullScreenAlarmWanted = settings.fullScreenAlarm,
+        )
 
         if (fillDue) {
             SectionCard("Time to refill your pill organizer") {
