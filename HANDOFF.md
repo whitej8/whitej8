@@ -11,10 +11,30 @@ home Wi-Fi, so every build had to be downloaded and installed by hand. Running l
 that: `adb` is on the same network as the phone, and `./gradlew installOnPhone` does the whole
 thing in one step.
 
-The repository was never pushed — the Claude GitHub App is not installed on `whitej8/whitej8`,
-which only a GitHub org admin can change. The history arrived as a git bundle. If `git remote -v`
-shows `origin` pointing at GitHub, a plain `git push -u origin claude/implement-sksfxh` will work
-as soon as that access exists.
+## The repository
+
+Everything is on GitHub, on a branch off the default one:
+
+    https://github.com/whitej8/whitej8
+    branch: claude/implement-sksfxh
+
+```bash
+git clone -b claude/implement-sksfxh https://github.com/whitej8/whitej8.git pillcheck
+cd pillcheck
+```
+
+Push normally — access was blocked for most of the previous session (the Claude GitHub App was
+not installed on the repository) and was granted at the end, so every commit up to `b7262ce` is
+on the remote and local matches it. If an earlier copy came from a git bundle instead, point it
+at the real origin and pull rather than carrying on from the bundle:
+
+```bash
+git remote set-url origin https://github.com/whitej8/whitej8.git
+git pull --ff-only origin claude/implement-sksfxh
+```
+
+Work on `claude/implement-sksfxh` or branch off it. Nothing has been merged to the default
+branch, and no pull request has been opened — raise one only if asked.
 
 ## The device
 
