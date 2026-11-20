@@ -8,7 +8,7 @@ import java.time.Instant
 
 /**
  * Doses in flight. Everything here is deleted when the dose closes, which is what keeps delays,
- * retakes and "was she away" out of the doctor log.
+ * retakes and whether they were away out of the doctor log.
  */
 class AlarmStateRepository(private val dao: AlarmStateDao) {
 

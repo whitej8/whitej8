@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Lets the dose alarm channel sound through Do Not Disturb, once the user grants
+         Do Not Disturb access in Settings. Without the grant the request is ignored. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Take at home and travel mode. Asked when she sets home, not during first launch. -->
@@ -52,10 +55,14 @@
         android:theme="@style/Theme.PillCheck"
         tools:targetApi="34">
 
+        <!-- Portrait only, and it survives a config change rather than being recreated:
+             rotating used to restart setup from the beginning. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.PillCheck">
             <intent-filter>

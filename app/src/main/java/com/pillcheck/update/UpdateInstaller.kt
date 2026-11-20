@@ -13,10 +13,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Downloads the release APK and hands it to [PackageInstaller]; she confirms the install.
+ * Downloads the release APK and hands it to [PackageInstaller]; they confirm the install.
  *
  * Every release is signed with the same key, so Android refuses an APK signed with a different
- * one. That is the only thing standing between a release host and her phone, which is why the
+ * one. That is the only thing standing between a release host and their phone, which is why the
  * manifest and the APK are both required to be HTTPS.
  */
 class UpdateInstaller(private val context: Context) {

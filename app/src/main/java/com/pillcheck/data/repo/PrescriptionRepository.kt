@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * The prescription: dose times and the medicines in each. She owns it; changes take effect from
+ * The prescription: dose times and the medicines in each. They own it; changes take effect from
  * the next dose time.
  */
 class PrescriptionRepository(

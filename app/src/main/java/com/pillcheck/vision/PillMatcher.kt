@@ -2,9 +2,9 @@ package com.pillcheck.vision
 
 /**
  * Steps 4 and 6: the count check, which always applies, and best-effort per-pill identity
- * against her own enrollment.
+ * against their own enrollment.
  *
- * Pure functions, so the part that decides whether she gets "dose logged" or a retake is
+ * Pure functions, so the part that decides whether they get "dose logged" or a retake is
  * testable without a camera, a model or a phone.
  */
 object PillMatcher {
@@ -207,7 +207,7 @@ object PillMatcher {
             }
         }
 
-        // Identified as one of her medicines, but not one this dose calls for.
+        // Identified as one of their medicines, but not one this dose calls for.
         var anyWrong = false
         foundByKey.keys.filterNot { expectedByKey.containsKey(it) }.forEach { wrongKey ->
             anyWrong = true
@@ -271,7 +271,7 @@ object PillMatcher {
         return Comparison(kind, tallies, taken, foundTotal, expectedTotal, 0)
     }
 
-    /** Run after every enrollment, so she is warned before a wrong mismatch happens. */
+    /** Run after every enrollment, so they are warned before a wrong mismatch happens. */
     fun findLookalikes(
         references: List<PillReference>,
         threshold: Float = LOOKALIKE_THRESHOLD,

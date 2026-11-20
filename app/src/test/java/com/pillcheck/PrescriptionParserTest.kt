@@ -119,13 +119,17 @@ class PrescriptionParserTest {
     }
 
     @Test
-    fun `missing directions are flagged rather than guessed`() {
+    fun `no stated frequency is treated as taken when needed`() {
         val medicine = parseOne("Metformin 500 mg")
         assertEquals(PrescriptionParser.Confidence.LOW, medicine.confidence)
         assertNull(medicine.timesPerDay)
         assertEquals(1, medicine.countPerDose)
+        assertTrue(
+            "a label that never says how often must not become a daily schedule",
+            medicine.asNeeded,
+        )
         assertTrue(medicine.notes.any { it.contains("Dose not stated") })
-        assertTrue(medicine.notes.any { it.contains("How often") })
+        assertTrue(medicine.notes.any { it.contains("taken when needed") })
     }
 
     @Test

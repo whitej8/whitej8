@@ -10,9 +10,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val Green = Color(0xFF1F5F4B)
-private val GreenLight = Color(0xFF8FD3BC)
-private val Sand = Color(0xFFFBF7F0)
+// Dosed: the indigo and cream of the launcher icon, so the app and its icon are one thing.
+private val Indigo = Color(0xFF343B8C)
+private val IndigoLight = Color(0xFFBFC4F0)
+private val Sand = Color(0xFFF5F8F6)
 private val Ink = Color(0xFF17201C)
 private val Amber = Color(0xFF8A5A00)
 private val AmberLight = Color(0xFFFFD79A)
@@ -20,10 +21,10 @@ private val Red = Color(0xFF8C1D18)
 private val RedLight = Color(0xFFFFB4AB)
 
 private val LightScheme = lightColorScheme(
-    primary = Green,
+    primary = Indigo,
     onPrimary = Color.White,
-    primaryContainer = GreenLight,
-    onPrimaryContainer = Color(0xFF00281C),
+    primaryContainer = IndigoLight,
+    onPrimaryContainer = Color(0xFF151A52),
     secondary = Amber,
     onSecondary = Color.White,
     secondaryContainer = AmberLight,
@@ -41,8 +42,8 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = GreenLight,
-    onPrimary = Color(0xFF00382A),
+    primary = IndigoLight,
+    onPrimary = Color(0xFF151A52),
     primaryContainer = Color(0xFF00513D),
     onPrimaryContainer = Color(0xFFABF2D8),
     secondary = AmberLight,
@@ -62,7 +63,7 @@ private val DarkScheme = darkColorScheme(
 )
 
 /**
- * Type is a step up from the Material defaults throughout. She uses this several times a day,
+ * Type is a step up from the Material defaults throughout. They use this several times a day,
  * often in a hurry, sometimes without reading glasses.
  */
 private val PillCheckTypography = Typography().let { base ->

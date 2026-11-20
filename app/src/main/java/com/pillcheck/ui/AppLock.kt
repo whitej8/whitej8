@@ -20,7 +20,7 @@ import androidx.fragment.app.FragmentActivity
 import com.pillcheck.ui.common.Caption
 import com.pillcheck.ui.common.PrimaryAction
 
-/** Optional biometric lock on app open. Protects the photos and the med list on her phone. */
+/** Optional biometric lock on app open. Protects the photos and the med list on their phone. */
 @Composable
 fun AppLockGate(onUnlocked: () -> Unit) {
     val context = LocalContext.current
@@ -38,7 +38,7 @@ fun AppLockGate(onUnlocked: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Pill Check is locked", style = MaterialTheme.typography.headlineMedium)
+        Text("Dosed is locked", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
         Caption("Unlock to see the med list, the log and the photos.")
         Spacer(Modifier.height(24.dp))
@@ -53,7 +53,7 @@ private fun prompt(activity: FragmentActivity, onUnlocked: () -> Unit) {
         BiometricManager.Authenticators.DEVICE_CREDENTIAL
     val manager = BiometricManager.from(activity)
     if (manager.canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
-        // Nothing enrolled on the phone: a lock we cannot enforce must not lock her out.
+        // Nothing enrolled on the phone: a lock we cannot enforce must not lock them out.
         onUnlocked()
         return
     }
@@ -69,7 +69,7 @@ private fun prompt(activity: FragmentActivity, onUnlocked: () -> Unit) {
     )
     biometricPrompt.authenticate(
         BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Pill Check")
+            .setTitle("Unlock Dosed")
             .setAllowedAuthenticators(allowed)
             .build(),
     )

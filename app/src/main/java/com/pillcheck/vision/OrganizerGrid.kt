@@ -8,7 +8,7 @@ package com.pillcheck.vision
  * and the whole thing is flattened with [Homography] before being divided into a grid.
  *
  * The long axis carries the days: a 7-day box is seven compartments one way and however many
- * doses a day the other, whichever way up she holds it.
+ * doses a day the other, whichever way up they hold it.
  */
 class OrganizerGrid(
     private val segmenter: MedicineSegmenter = MedicineSegmenter(),

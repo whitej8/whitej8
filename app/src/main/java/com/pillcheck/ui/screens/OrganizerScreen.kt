@@ -41,7 +41,7 @@ import java.time.format.DateTimeFormatter
 private val DATE = DateTimeFormatter.ofPattern("EEE d MMM")
 
 /**
- * The pill organizer: how many days, which dose each compartment holds, when to remind her, and
+ * The pill organizer: how many days, which dose each compartment holds, when to remind them, and
  * how far through the box has been verified.
  */
 @OptIn(ExperimentalLayoutApi::class)

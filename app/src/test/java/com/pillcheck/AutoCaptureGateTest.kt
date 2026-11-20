@@ -56,7 +56,7 @@ class AutoCaptureGateTest {
         val gate = AutoCaptureGate()
         offer(gate, frame(withPills = true, seed = 1), 0)
         offer(gate, frame(withPills = true, seed = 1), 400)
-        // A very different frame: she moved.
+        // A very different frame: they moved.
         assertEquals(
             AutoCaptureGate.Decision.WAITING,
             offer(gate, frame(withPills = true, seed = 9, shift = 60f), 600),
@@ -88,7 +88,7 @@ class AutoCaptureGateTest {
         assertEquals(AutoCaptureGate.Decision.WAITING, offer(gate, first.copyOf(), 3_000))
         assertEquals(AutoCaptureGate.Decision.WAITING, offer(gate, first.copyOf(), 5_000))
 
-        // She spread the pills out: the frame changes, so it arms and fires again.
+        // They spread the pills out: the frame changes, so it arms and fires again.
         val fixed = frame(withPills = true, seed = 2, shift = 45f)
         offer(gate, fixed.copyOf(), 6_000)
         offer(gate, fixed.copyOf(), 6_200)

@@ -6,7 +6,7 @@ import kotlin.math.sqrt
 /**
  * Step 5, the primary identity verdict once a dose time has enough history.
  *
- * The question she is actually answering is "is this the right handful for this dose?", which is
+ * The question they are actually answering is "is this the right handful for this dose?", which is
  * an easier question than naming every pill. Three white round tablets cannot be told apart
  * individually, but the *ensemble* -- three white rounds plus one yellow oval, in these size
  * ratios -- is distinctive, so the whole-dose descriptor separates doses that per-pill identity

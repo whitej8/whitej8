@@ -16,7 +16,7 @@ import com.pillcheck.notify.Notifications
 import kotlinx.coroutines.launch
 
 /**
- * Runs only while a dose is actually held by Take at home. Watches for her phone joining a home
+ * Runs only while a dose is actually held by Take at home. Watches for their phone joining a home
  * or travel-home Wi-Fi network, which is the fast signal, and keeps the geofence backup
  * registered.
  *

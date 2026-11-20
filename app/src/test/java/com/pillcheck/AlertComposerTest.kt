@@ -78,7 +78,7 @@ class AlertComposerTest {
 
     @Test
     fun `reset text is the fixed sentence`() {
-        assertEquals("Pill Check was reset on her phone", AlertComposer.appReset().body)
+        assertEquals("Dosed was reset on this phone", AlertComposer.appReset().body)
     }
 
     @Test

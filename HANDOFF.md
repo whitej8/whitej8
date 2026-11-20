@@ -68,8 +68,8 @@ timing), alarms firing in Doze, the missed cutoff, geofence dwell, real SMS deli
 
 ### Found by testing on the phone, already fixed
 
-1. The display timed out and locked part-way through enrollment — auto-capture waits for her to
-   hold still, so she is handling pills and not touching the screen. `AutoCamera` now holds the
+1. The display timed out and locked part-way through enrollment — auto-capture waits for them to
+   hold still, so they are handling pills and not touching the screen. `AutoCamera` now holds the
    screen on.
 2. The camera preview was black: the camera screens never requested the CAMERA permission, and
    setup only offered it as an optional button. CameraX then failed to bind silently.

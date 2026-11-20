@@ -53,6 +53,13 @@ internal fun MedicationEntity.toDomain(
     active = active,
     referenceCount = referenceCount,
     lookalikeWith = lookalikeWith,
+    prescriber = prescriber,
+    instructions = instructions,
+    sourceLine = sourceLine,
+    prescribedOn = prescribedOn.toLocalDateOrNull(),
+    daySupply = daySupply,
+    refills = refills,
+    endsOn = endsOn.toLocalDateOrNull(),
 )
 
 internal fun Medication.toEntity(
@@ -69,6 +76,13 @@ internal fun Medication.toEntity(
     active = active,
     refillPromptedOn = refillPromptedOn,
     createdAt = createdAt,
+    prescriber = prescriber,
+    instructions = instructions,
+    sourceLine = sourceLine,
+    prescribedOn = prescribedOn?.toEpochDay(),
+    daySupply = daySupply,
+    refills = refills,
+    endsOn = endsOn?.toEpochDay(),
 )
 
 internal fun SlotWithItems.toDomain() = DoseSlot(

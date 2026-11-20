@@ -174,7 +174,7 @@ class VerificationPipeline(
         )
     }
 
-    /** Enrollment: 8 to 10 photos of one medicine, both sides, mixed lighting, her surfaces. */
+    /** Enrollment: one photo of one medicine, which later dose checks are compared against. */
     suspend fun captureEnrollment(source: Bitmap): EnrollmentCapture =
         withContext(Dispatchers.Default) {
             val frame = Frame.from(source)
@@ -188,16 +188,14 @@ class VerificationPipeline(
                 frame.height,
                 expectedCount = 1,
             )
-            when {
-                segmentation.items.isEmpty() ->
-                    return@withContext EnrollmentCapture.Rejected(CheckMessages.NOTHING_FOUND)
+            // Glare splitting one tablet into two bright regions, a score line, a shadow, a
+            // crumb on the counter: each of those is a second region, and refusing the photo
+            // over it failed enrolment on pictures that were perfectly good. The frame is known
+            // to hold one medicine, so take the biggest region and get on with it.
+            val largest = segmentation.items.maxByOrNull { it.area }
+                ?: return@withContext EnrollmentCapture.Rejected(CheckMessages.NOTHING_FOUND)
 
-                segmentation.items.size > 1 ->
-                    return@withContext EnrollmentCapture.Rejected(
-                        "More than one medicine in frame. Enroll one at a time.",
-                    )
-            }
-            val features = featuresFor(frame, segmentation.items.map { it.box }, segmentation)
+            val features = featuresFor(frame, listOf(largest.box), segmentation)
                 .firstOrNull()
                 ?: return@withContext EnrollmentCapture.Rejected("Couldn't read that one.")
             EnrollmentCapture.Success(features)

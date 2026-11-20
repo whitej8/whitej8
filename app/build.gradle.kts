@@ -19,7 +19,7 @@ plugins {
  * `python3 tools/make_launcher_icons.py rc003` -- the badge on the icon. Pill Check is
  * sideloaded, so the icon and the label are the only places it is visible on the phone.
  */
-val releaseCandidate = "rc002"
+val releaseCandidate = "rc012"
 
 android {
     namespace = "com.pillcheck"
@@ -39,7 +39,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Shown under the icon in the launcher, and in Settings.
-        resValue("string", "app_label", "Pill Check $releaseCandidate")
+        resValue("string", "app_label", "Dosed $releaseCandidate")
         resValue("string", "rc_tag", releaseCandidate)
 
         // Where the in-app updater looks for a release manifest. Overridable in Settings; see
@@ -131,6 +131,12 @@ dependencies {
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.play.services.location)
     implementation(libs.androidx.biometric)
+    // biometric 1.1.0 drags in fragment 1.2.5, whose legacy startActivityForResult rejects the
+    // request codes ActivityResultRegistry now generates: "Can only use lower 16 bits for
+    // requestCode". That crashed every permission prompt and the file picker. Pinned forward.
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.pdfbox.android)
+    implementation(libs.mlkit.text.recognition)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

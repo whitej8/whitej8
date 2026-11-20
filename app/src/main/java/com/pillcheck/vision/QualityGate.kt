@@ -4,7 +4,7 @@ package com.pillcheck.vision
  * Steps 1 and 2 of the pipeline, in the spec's order: exposure and glare, then blur.
  *
  * Exposure comes first on purpose. Finding medicines needs light, so a dark frame would
- * otherwise be reported as "can't find the medicines" and send her to fix the wrong thing.
+ * otherwise be reported as "can't find the medicines" and send them to fix the wrong thing.
  */
 class QualityGate(
     private val minBlurVariance: Float = MIN_BLUR_VARIANCE,
@@ -29,7 +29,9 @@ class QualityGate(
     fun check(pixels: IntArray, width: Int, height: Int): Result {
         val gray = ImageOps.toGray(pixels)
         val exposure = ImageOps.exposure(gray)
-        val blur = ImageOps.laplacianVariance(gray, width, height)
+        // The sharpest tile, not the whole frame: a single tablet on a plain surface is mostly
+        // flat background, and averaging over it called sharp photos blurry.
+        val blur = ImageOps.sharpestTileVariance(gray, width, height)
 
         val reason = when {
             exposure.mean < minMeanLuma -> Reason.TOO_DARK

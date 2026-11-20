@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("pillcheck_settings")
 
-/** Everything she can change that is not a medicine, a dose time or the organizer layout. */
+/** Everything they can change that is not a medicine, a dose time or the organizer layout. */
 class SettingsStore(private val context: Context) {
 
     private object Keys {
@@ -25,10 +25,13 @@ class SettingsStore(private val context: Context) {
         val CUTOFF_FRACTION = floatPreferencesKey("missed_cutoff_fraction")
         val EARLY_WINDOW_CAP = intPreferencesKey("early_window_cap_minutes")
         val REFILL_LEAD = intPreferencesKey("refill_reminder_lead_minutes")
+        val FIRST_DOSE = intPreferencesKey("first_dose_minute_of_day")
         val TRAVEL_DISTANCE = intPreferencesKey("travel_distance_miles")
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val FULL_SCREEN_ALARM = booleanPreferencesKey("full_screen_alarm")
         val UPDATE_URL = stringPreferencesKey("update_manifest_url")
+        val ALARM_SOUND = stringPreferencesKey("alarm_sound_uri")
+        val ALARM_CHANNEL_SERIAL = intPreferencesKey("alarm_channel_serial")
 
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val TRAVEL_MODE = booleanPreferencesKey("travel_mode")
@@ -44,11 +47,15 @@ class SettingsStore(private val context: Context) {
             earlyWindowCapMinutes = prefs[Keys.EARLY_WINDOW_CAP]
                 ?: AppSettings.DEFAULT_EARLY_WINDOW_CAP_MINUTES,
             refillReminderLeadMinutes = prefs[Keys.REFILL_LEAD] ?: 60,
+            firstDoseMinuteOfDay = prefs[Keys.FIRST_DOSE]
+                ?: AppSettings.DEFAULT_FIRST_DOSE_MINUTE,
             travelDistanceMiles = prefs[Keys.TRAVEL_DISTANCE]
                 ?: AppSettings.DEFAULT_TRAVEL_DISTANCE_MILES,
             appLockEnabled = prefs[Keys.APP_LOCK] ?: false,
             fullScreenAlarm = prefs[Keys.FULL_SCREEN_ALARM] ?: false,
             updateManifestUrl = prefs[Keys.UPDATE_URL].orEmpty(),
+            alarmSoundUri = prefs[Keys.ALARM_SOUND].orEmpty(),
+            alarmChannelSerial = prefs[Keys.ALARM_CHANNEL_SERIAL] ?: 0,
         )
     }
 
@@ -61,6 +68,11 @@ class SettingsStore(private val context: Context) {
     suspend fun isOnboarded(): Boolean = onboarded.first()
 
     suspend fun isTravelMode(): Boolean = travelMode.first()
+
+    /** Minutes past midnight, clamped to a real time of day. */
+    suspend fun setFirstDoseMinuteOfDay(minuteOfDay: Int) = edit {
+        it[Keys.FIRST_DOSE] = minuteOfDay.coerceIn(0, 23 * 60 + 59)
+    }
 
     suspend fun setAlertDelayMinutes(minutes: Int) = edit {
         it[Keys.ALERT_DELAY] = AppSettings.clampAlertDelay(minutes)
@@ -89,6 +101,22 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setUpdateManifestUrl(url: String) = edit { it[Keys.UPDATE_URL] = url.trim() }
+
+    /**
+     * Pick the alarm sound, and move the channel on so the phone actually plays it.
+     *
+     * The serial only ever goes up: a channel id that came back round to one Android has
+     * already seen would be answered with that channel's remembered sound.
+     */
+    suspend fun setAlarmSound(uri: String) {
+        val current = context.dataStore.data.first()
+        if (current[Keys.ALARM_SOUND].orEmpty() == uri.trim()) return
+        val serial = (current[Keys.ALARM_CHANNEL_SERIAL] ?: 0) + 1
+        edit {
+            it[Keys.ALARM_SOUND] = uri.trim()
+            it[Keys.ALARM_CHANNEL_SERIAL] = serial
+        }
+    }
 
     suspend fun setOnboarded(value: Boolean) = edit { it[Keys.ONBOARDED] = value }
 

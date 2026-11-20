@@ -10,8 +10,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 
 /**
- * Sends from her phone's own SIM. No server and no gateway, so the people on the list need
- * nothing installed and carrier rates follow her plan.
+ * Sends from their phone's own SIM. No server and no gateway, so the people on the list need
+ * nothing installed and carrier rates follow their plan.
  */
 class SmsSender(private val context: Context) {
 

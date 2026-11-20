@@ -24,7 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Optional full-screen alarm, shown over the lock screen when she has turned it on and granted
+ * Optional full-screen alarm, shown over the lock screen when they have turned it on and granted
  * USE_FULL_SCREEN_INTENT in system settings. Same three choices as the notification.
  */
 class FullScreenAlarmActivity : ComponentActivity() {

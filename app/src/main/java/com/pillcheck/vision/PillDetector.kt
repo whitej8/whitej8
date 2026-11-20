@@ -10,11 +10,11 @@ import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
 import java.io.Closeable
 
 /**
- * Phase 3: a MediaPipe object detector fine-tuned with Model Maker on about 150 of her own
+ * Phase 3: a MediaPipe object detector fine-tuned with Model Maker on about 150 of their own
  * logged photos, boxes labelled by hand. Dropped in as an asset; when it is absent the
  * pipeline uses [PillSegmenter] instead and nothing else changes.
  *
- * The detector only says "pill here"; identity still comes from the embedding match against her
+ * The detector only says "pill here"; identity still comes from the embedding match against them
  * own references, so a new med never needs a new detector.
  */
 class PillDetector private constructor(

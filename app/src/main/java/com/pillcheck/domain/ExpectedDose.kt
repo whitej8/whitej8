@@ -1,6 +1,8 @@
 package com.pillcheck.domain
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * What the camera should see for a given dose: the prescription, plus anything carried over from
@@ -40,20 +42,27 @@ object ExpectedDose {
 
     /**
      * @param previousEvent the dose immediately before this one, if it has already closed.
+     * @param zone used only to date [scheduledAt], so a course that has run out drops out of
+     *   the dose it would have been part of rather than on whatever today happens to be.
      */
     fun compute(
         slot: DoseSlot,
         scheduledAt: Instant,
         medications: Map<String, Medication>,
         previousEvent: DoseEvent? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
     ): Expectation {
+        val on = scheduledAt.atZone(zone).toLocalDate()
         val prescribed = slot.items.mapNotNull { item ->
             val med = medications[item.medId] ?: return@mapNotNull null
-            if (!med.active) return@mapNotNull null
+            // A finished course is not part of this dose. Leaving it in would make the camera
+            // look for a pill that is no longer in the house, and no photograph of the right
+            // pills could ever clear the dose.
+            if (!med.activeOn(on)) return@mapNotNull null
             Line(medId = item.medId, name = med.display, count = item.count)
         }
 
-        val carried = carryOver(previousEvent, medications)
+        val carried = carryOver(previousEvent, medications, on)
         if (carried.isEmpty()) {
             return Expectation(slot, scheduledAt, prescribed, null)
         }
@@ -77,11 +86,13 @@ object ExpectedDose {
     fun carryOver(
         previousEvent: DoseEvent?,
         medications: Map<String, Medication>,
+        on: LocalDate = LocalDate.now(),
     ): List<Line> {
         if (previousEvent == null) return emptyList()
         if (previousEvent.status != DoseStatus.MISSED) return emptyList()
         return previousEvent.lines.mapNotNull { line ->
             val med = medications[line.medId] ?: return@mapNotNull null
+            if (!med.activeOn(on)) return@mapNotNull null
             if (med.missedHandling != MissedHandling.ADD_TO_NEXT) return@mapNotNull null
             if (line.outstanding <= 0) return@mapNotNull null
             Line(

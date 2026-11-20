@@ -37,7 +37,7 @@ data class PillFeatures(
     }
 }
 
-/** One enrolled reference photo of one of her own pills. */
+/** One enrolled reference photo of one of their own pills. */
 data class PillReference(
     val medId: String,
     val features: PillFeatures,

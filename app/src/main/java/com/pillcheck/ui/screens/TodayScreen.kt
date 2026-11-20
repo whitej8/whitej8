@@ -1,7 +1,7 @@
 package com.pillcheck.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,14 +11,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +37,7 @@ import com.pillcheck.domain.DoseEvent
 import com.pillcheck.domain.DoseSlot
 import com.pillcheck.domain.DoseStatus
 import com.pillcheck.domain.DoseTimeline
+import com.pillcheck.domain.Medication
 import com.pillcheck.ui.common.Caption
 import com.pillcheck.ui.common.PermissionBanners
 import com.pillcheck.ui.common.PrimaryAction
@@ -56,14 +63,14 @@ private data class TodayRow(
 }
 
 /**
- * Her home screen. One job: put the next dose one tap away.
+ * Their home screen. One job: put the next dose one tap away.
  */
 @Composable
 fun TodayScreen(
     onTakeDose: (eventId: String?) -> Unit,
     onFill: () -> Unit,
     onOpenPrescription: () -> Unit,
-    onOpenMeds: () -> Unit,
+    onOpenMeds: (medId: String?) -> Unit,
     onOpenOrganizer: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -74,8 +81,8 @@ fun TodayScreen(
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
 
-    // She may open the app a minute before a dose's early window does, so tick rather than
-    // making her reopen it.
+    // They may open the app a minute before a dose's early window does, so tick rather than
+    // making their reopen it.
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
             value = Instant.now()
@@ -129,10 +136,68 @@ fun TodayScreen(
     val recipientCount by produceState(initialValue = 0) {
         graph.sms.observeRecipients().collect { value = it.size }
     }
+    val meds by produceState(initialValue = emptyList<Medication>()) {
+        graph.medications.observeMedications().collect { value = it }
+    }
+    val lapsed = meds.filter { it.lapsedOn(today) }
+    var menuOpen by remember { mutableStateOf(false) }
     val exactAlarms = remember(now) { graph.alarms.canScheduleExact }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Today", style = MaterialTheme.typography.headlineLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Today",
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.Menu, contentDescription = "Menu")
+                }
+                // Everything the app can do, by name, from the screen they land on. The row
+                // of short words along the bottom was shorter to read and needed guessing at:
+                // "Box" and "Places" are only obvious once you already know what they open.
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Medicines") },
+                        onClick = { menuOpen = false; onOpenMeds(null) },
+                    )
+                    // Each medicine is its own link: editing one is a tap from here rather
+                    // than a list to find it in.
+                    meds.forEach { med ->
+                        DropdownMenuItem(
+                            text = { Text("   ${med.display}") },
+                            onClick = { menuOpen = false; onOpenMeds(med.id) },
+                        )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Dose times") },
+                        onClick = { menuOpen = false; onOpenPrescription() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Pill organizer") },
+                        onClick = { menuOpen = false; onOpenOrganizer() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Home and travel") },
+                        onClick = { menuOpen = false; onOpenPlaces() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Dose history") },
+                        onClick = { menuOpen = false; onOpenHistory() },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = { menuOpen = false; onOpenSettings() },
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         // Anything revoked since setup that would stop a dose being noticed.
@@ -147,6 +212,20 @@ fun TodayScreen(
                 Caption("Every fill is checked before it counts.")
                 Spacer(Modifier.height(12.dp))
                 PrimaryAction("Fill now", onClick = onFill)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // A reminder that stops on its own is indistinguishable from a reminder that broke, so
+        // the day a course ends is said out loud rather than merely obeyed.
+        lapsed.forEach { med ->
+            SectionCard("${med.display} has run out") {
+                Caption(
+                    "Its prescription ended, so it has left every dose and stopped being " +
+                        "reminded about. Open it to say it has been renewed.",
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryAction("Open ${med.name}", onClick = { onOpenMeds(med.id) })
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -194,7 +273,7 @@ fun TodayScreen(
             }
         } else if (rows.isEmpty()) {
             SectionCard("No dose times yet") {
-                Caption("Add the times she takes medicines, and what goes in each one.")
+                Caption("Add the times medicines are taken, and what goes in each one.")
                 Spacer(Modifier.height(12.dp))
                 PrimaryAction("Set up the prescription", onClick = onOpenPrescription)
             }
@@ -237,16 +316,5 @@ fun TodayScreen(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = onOpenPrescription) { Text("Doses") }
-            TextButton(onClick = onOpenMeds) { Text("Meds") }
-            TextButton(onClick = onOpenOrganizer) { Text("Box") }
-            TextButton(onClick = onOpenHistory) { Text("History") }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = onOpenPlaces) { Text("Places") }
-            OutlinedButton(onClick = onOpenSettings) { Text("Settings") }
-        }
     }
 }

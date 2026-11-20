@@ -1,5 +1,9 @@
 package com.pillcheck.ui.screens
 
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,10 +49,14 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a")
  * match closes the dose. One tap, under 15 seconds.
  *
  * Results are drawn over the live preview and a fix retakes automatically, so a bad first photo
- * costs her no taps either.
+ * costs them no taps either.
  */
 @Composable
-fun DoseCameraScreen(eventId: String?, onFinished: () -> Unit) {
+fun DoseCameraScreen(
+    eventId: String?,
+    onFinished: () -> Unit,
+    onReEnroll: (String) -> Unit,
+) {
     val context = LocalContext.current
     val graph = PillCheckApp.graph(context)
     val scope = rememberCoroutineScope()
@@ -74,6 +82,35 @@ fun DoseCameraScreen(eventId: String?, onFinished: () -> Unit) {
         }
         expectation = resolved?.let { (slot, at) -> graph.coordinator.expectationFor(slot, at) }
         resolving = false
+    }
+
+    // Looking at the camera is answering the alarm, so it stops making a noise. Leaving
+    // without clearing the dose starts it again: a dose that is still open has to keep asking,
+    // and putting the phone down mid-photograph is exactly how one gets forgotten.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val pending = expectation
+    DisposableEffect(lifecycleOwner, pending, logged) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (pending == null || logged != null) return@LifecycleEventObserver
+            val id = DoseEvent.idFor(pending.slot.id, pending.scheduledAt)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> graph.notifications.cancelDoseAlarm(id)
+                Lifecycle.Event.ON_PAUSE -> scope.launch {
+                    graph.notifications.showDoseAlarm(
+                        eventId = id,
+                        doseName = pending.slot.name,
+                        pillCount = pending.totalCount,
+                        scheduledAt = pending.scheduledAt,
+                        awayFromHome = false,
+                        fullScreen = graph.settings.current().fullScreenAlarm,
+                    )
+                }
+
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (resolving) {
@@ -102,9 +139,12 @@ fun DoseCameraScreen(eventId: String?, onFinished: () -> Unit) {
     }
 
     logged?.let { message ->
+        // The dose is done, so the app is done. Leaving it on a screen the phone owner then has
+        // to dismiss is one more thing between them and getting on with the morning.
+        val activity = remember(context) { context.findActivity() }
         LaunchedEffect(message) {
             kotlinx.coroutines.delay(1_200)
-            onFinished()
+            if (activity != null) activity.finishAndRemoveTask() else onFinished()
         }
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -131,7 +171,7 @@ fun DoseCameraScreen(eventId: String?, onFinished: () -> Unit) {
 
                 if (outcome is VerificationPipeline.Result.Checked && outcome.matched) {
                     graph.coordinator.onPhotoMatched(current, outcome.descriptor)
-                    logged = "${TIME.format(current.scheduledAt.atZone(zone))} dose logged"
+                    logged = "Dosed"
                     return@launch
                 }
                 if (outcome is VerificationPipeline.Result.Checked &&
@@ -181,12 +221,62 @@ fun DoseCameraScreen(eventId: String?, onFinished: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Log partial dose") }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onFinished, modifier = Modifier.fillMaxWidth()) {
-                        Text("Leave it open", color = Color.White)
+
+                    // The medicine the check could not account for: the one a refill would
+                    // have changed, and the one "Medication changed" re-photographs.
+                    val suspect = checked?.let { result ->
+                        current.asDoseItems().firstOrNull { item ->
+                            (result.comparison.takenCounts[item.medId] ?: 0) < item.count
+                        }?.medId
+                    }
+
+                    if (checked != null) {
+                        Spacer(Modifier.height(20.dp))
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    graph.coordinator.onSelfCleared(current)
+                                    logged = "Dosed"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Ignore", color = Color.White) }
+
+                        Button(
+                            onClick = {
+                                result = null
+                                cameraState.arm()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Retake image") }
+
+                        if (suspect != null) {
+                            Spacer(Modifier.height(8.dp))
+                            // Taken, and then straight to a new photo of the one that changed,
+                            // so tomorrow's dose does not fail the same way.
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        graph.coordinator.onSelfCleared(current)
+                                        onReEnroll(suspect)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Medication changed", color = Color.White) }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** The Activity behind a Compose [android.content.Context], for closing the app on a match. */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var current = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
 }

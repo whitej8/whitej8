@@ -26,6 +26,65 @@ object ImageOps {
      * Variance of the Laplacian: the standard cheap focus measure. A sharp photo has strong
      * second derivatives; a blurred one does not.
      */
+    /**
+     * The sharpest part of the picture, rather than its average sharpness.
+     *
+     * [laplacianVariance] averages edge energy over every pixel, which is the wrong question for
+     * this app: one tablet on a plain worktop is nearly all flat background, so a perfectly
+     * sharp photo scores low and gets rejected as blurry -- and the cleaner the composition,
+     * the worse it scores. Splitting the frame into tiles and taking the best one asks "is
+     * anything here in focus", which is what the gate actually wants to know.
+     *
+     * The maximum is never below the mean, so this can only accept pictures the old measure
+     * rejected. What it gives up is the case where the background is sharp and the pills are
+     * not; the count and identity checks downstream are what catch that.
+     */
+    fun sharpestTileVariance(
+        gray: FloatArray,
+        width: Int,
+        height: Int,
+        tiles: Int = BLUR_TILES,
+    ): Float {
+        if (width < 3 || height < 3) return 0f
+        val tileWidth = width / tiles
+        val tileHeight = height / tiles
+        if (tileWidth < 3 || tileHeight < 3) return laplacianVariance(gray, width, height)
+
+        var best = 0f
+        for (ty in 0 until tiles) {
+            for (tx in 0 until tiles) {
+                val x0 = tx * tileWidth
+                val y0 = ty * tileHeight
+                var sum = 0.0
+                var sumSq = 0.0
+                var count = 0
+                for (y in y0 + 1 until y0 + tileHeight - 1) {
+                    val row = y * width
+                    for (x in x0 + 1 until x0 + tileWidth - 1) {
+                        val i = row + x
+                        val value = (
+                            -4f * gray[i] +
+                                gray[i - 1] + gray[i + 1] +
+                                gray[i - width] + gray[i + width]
+                            ).toDouble()
+                        sum += value
+                        sumSq += value * value
+                        count++
+                    }
+                }
+                if (count > 0) {
+                    val mean = sum / count
+                    val variance = ((sumSq / count) - mean * mean).toFloat()
+                    if (variance > best) best = variance
+                }
+            }
+        }
+        return best
+    }
+
+    /** Six across and six down: a tablet filling the guide lands inside one or two of them. */
+    const val BLUR_TILES = 6
+
     fun laplacianVariance(gray: FloatArray, width: Int, height: Int): Float {
         if (width < 3 || height < 3) return 0f
         var sum = 0.0

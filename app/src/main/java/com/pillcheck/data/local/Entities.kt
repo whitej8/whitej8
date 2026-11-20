@@ -19,10 +19,22 @@ data class MedicationEntity(
     /** Epoch day the refill pop-up was last shown, so it reappears once a day, not once. */
     val refillPromptedOn: Long?,
     val createdAt: Long,
+    /** Who wrote the prescription, when the import read it. Shown, never acted on. */
+    val prescriber: String = "",
+    /** The directions verbatim. */
+    val instructions: String = "",
+    /** The imported line this medicine was read off. */
+    val sourceLine: String = "",
+    /** Epoch day the prescription was written. */
+    val prescribedOn: Long? = null,
+    val daySupply: Int? = null,
+    val refills: Int? = null,
+    /** Epoch day the prescription stops being valid; doses and reminders stop after it. */
+    val endsOn: Long? = null,
 )
 
 /**
- * One enrollment photo's features. The photos themselves stay on her phone so match data can be
+ * One enrollment photo's features. The photos themselves stay on their phone so match data can be
  * rebuilt after an app update; these rows are what the matcher actually reads.
  */
 @Entity(
@@ -131,7 +143,7 @@ data class DoseLineEntity(
 
 /**
  * A dose in flight. Deleted when the dose closes and never copied into the log, so delays,
- * retakes and whether she was away stay out of anything a doctor sees.
+ * retakes and whether they were away stay out of anything a doctor sees.
  */
 @Entity(tableName = "alarm_state")
 data class AlarmStateEntity(
@@ -163,7 +175,7 @@ data class DoseSignatureEntity(
     override fun hashCode(): Int = slotId.hashCode() * 31 + sampleCount
 }
 
-/** Home and travel homes. Never leave her phone, never exported. */
+/** Home and travel homes. Never leave their phone, never exported. */
 @Entity(tableName = "places")
 data class PlaceEntity(
     @PrimaryKey val id: String,
@@ -175,7 +187,7 @@ data class PlaceEntity(
     val radiusMeters: Float,
     val bluetoothDeviceAddress: String?,
     val isTravel: Boolean,
-    /** Epoch day she returns home or moves on. */
+    /** Epoch day they return home or move on. */
     val endDate: Long?,
     val endKind: String?,
     val createdAt: Long,
@@ -230,7 +242,7 @@ data class OutboundTextEntity(
     val lastError: String?,
 )
 
-/** "Are you traveling?" was asked here; don't ask again for a week if she said no. */
+/** "Are you traveling?" was asked here; don't ask again for a week if they said no. */
 @Entity(tableName = "travel_prompts")
 data class TravelPromptEntity(
     @PrimaryKey val locationKey: String,

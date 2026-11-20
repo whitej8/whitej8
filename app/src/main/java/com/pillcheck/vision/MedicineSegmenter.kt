@@ -70,7 +70,7 @@ class MedicineSegmenter(
     }
 
     /**
-     * Two tablets in contact merge into one blob. Asking her to spread them out is cheaper and
+     * Two tablets in contact merge into one blob. Asking them to spread them out is cheaper and
      * more honest than guessing how many are in the clump.
      *
      * Two signals, because one is not enough:
@@ -98,7 +98,7 @@ class MedicineSegmenter(
 
     /**
      * Relative size is measured between the medicines in the frame -- longest axis over the
-     * median longest axis -- so how close she held the phone cancels out without needing a
+     * median longest axis -- so how close they held the phone cancels out without needing a
      * reference object such as a palm.
      */
     fun relativeSizes(blobs: List<ImageOps.Blob>): List<Float> {

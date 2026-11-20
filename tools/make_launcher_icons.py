@@ -29,18 +29,24 @@ CANVAS = 108.0
 SAFE_RADIUS = 36.0          # the 72dp safe zone, as a radius from the centre
 CENTRE = CANVAS / 2
 
-# The pill mark, drawn as a capsule on the diagonal to match ic_pill.
-PILL_CENTRE = (54.0, 40.0)
-PILL_LENGTH = 40.0
-PILL_THICKNESS = 20.0
+# A tied corner baggie of tablets, resting on a digital scale. The knot and the bulb have no
+# straight edges, which is what stops the bag reading as a jar and the stack reading as a robot.
+KNOT = (45.0, 15.0, 63.0, 23.0)         # ellipse bounds
+NECK = ((46.0, 19.0), (62.0, 19.0), (71.0, 34.0), (37.0, 34.0))
+BULB = (25.0, 26.0, 83.0, 61.0)         # ellipse bounds
+PILLS = ((43.0, 43.0), (65.0, 47.0))    # knocked out of the bulb, so they survive tinting
+PILL_RADIUS = 11.0
 
-# The RC badge: a filled lozenge with the tag knocked out of it. Solid-on-solid reads far
-# better than thin white text at launcher size.
-BADGE_CENTRE = (54.0, 72.0)
-BADGE_WIDTH = 50.0
-BADGE_HEIGHT = 20.0
+TRAY = (20.0, 64.0, 88.0, 70.0)
+BODY = (16.0, 73.0, 92.0, 92.0)
 
-BACKGROUND = (0x1F, 0x5F, 0x4B, 0xFF)   # @color/ic_launcher_background
+# The candidate badge IS the scale's display: the tag knocked out of the body and lit in ink,
+# so the number belongs to the drawing instead of being stuck on top of it.
+BADGE_CENTRE = (54.0, 82.5)
+BADGE_WIDTH = 62.0
+BADGE_HEIGHT = 13.0
+
+BACKGROUND = (0x34, 0x3B, 0x8C, 0xFF)   # @color/ic_launcher_background
 INK = (0xFF, 0xFF, 0xFF, 0xFF)
 
 # Smallest text, in design units, that is still readable at launcher size. A long tag is
@@ -55,6 +61,11 @@ FONT_CANDIDATES = [
     "/usr/share/fonts/opentype/inter/Inter-Bold.otf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    # Windows, where the build moved after the cloud container. Arial Bold is the font
+    # Liberation Sans Bold was drawn to match metrically, so it is tried first of the two and
+    # the badge lays out as it did on Linux.
+    "C:/Windows/Fonts/arialbd.ttf",
+    "C:/Windows/Fonts/segoeuib.ttf",
 ]
 
 
@@ -62,7 +73,10 @@ def load_font(size: int) -> ImageFont.FreeTypeFont:
     for path in FONT_CANDIDATES:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
-    raise SystemExit("no bold font found; install Inter, DejaVu or Liberation")
+    raise SystemExit(
+        "no bold font found; install Inter, DejaVu or Liberation, or run on a machine with "
+        "Arial Bold or Segoe UI Bold"
+    )
 
 
 def fitted_font(
@@ -89,52 +103,64 @@ def fitted_font(
 
 
 def draw_foreground(tag: str, px: int) -> Image.Image:
-    """The adaptive icon foreground: pill mark plus the RC badge, on transparency."""
+    """The adaptive icon foreground: baggie, scale, and the tag in the scale's display."""
     scale = px / CANVAS
-    # Supersample, then downscale: the capsule is rotated, and aliased edges look cheap.
+    # Supersample, then downscale: the bulb and the little faces alias badly otherwise.
     ss = 4
     size = int(px * ss)
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
 
     def s(value: float) -> float:
         return value * scale * ss
 
-    # Capsule, drawn flat then rotated onto the diagonal.
-    pill_w, pill_h = int(s(PILL_LENGTH)), int(s(PILL_THICKNESS))
-    pill = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
-    pill_draw = ImageDraw.Draw(pill)
-    pill_draw.rounded_rectangle([0, 0, pill_w - 1, pill_h - 1], radius=pill_h // 2, fill=INK)
-    # The split across the middle, as in the vector mark.
-    split = max(1, int(s(2.2)))
-    pill_draw.line(
-        [(pill_w // 2, 0), (pill_w // 2, pill_h - 1)],
-        fill=(0, 0, 0, 0),
-        width=split,
-    )
-    pill = pill.rotate(45, resample=Image.BICUBIC, expand=True)
-    image.alpha_composite(
-        pill,
-        (int(s(PILL_CENTRE[0]) - pill.width / 2), int(s(PILL_CENTRE[1]) - pill.height / 2)),
-    )
+    def box(bounds):
+        return [s(bounds[0]), s(bounds[1]), s(bounds[2]), s(bounds[3])]
 
-    # Badge.
-    draw = ImageDraw.Draw(image)
+    # The bag: knot, neck, bulb.
+    draw.ellipse(box(KNOT), fill=INK)
+    draw.polygon([(s(x), s(y)) for x, y in NECK], fill=INK)
+    draw.ellipse(box(BULB), fill=INK)
+
+    # Tablets, knocked out rather than painted over, so they are still there when a themed
+    # launcher flattens the whole foreground to one colour.
+    stroke = max(1, int(s(1.6)))
+    for cx, cy in PILLS:
+        r = PILL_RADIUS
+        draw.ellipse([s(cx - r), s(cy - r), s(cx + r), s(cy + r)], fill=(0, 0, 0, 0))
+
+    # X eyes and a smile, drawn back in.
+    for cx, cy in PILLS:
+        for dx in (-3.8, 3.8):
+            ex, ey = cx + dx, cy - 2.6
+            draw.line([(s(ex - 2.0), s(ey - 2.0)), (s(ex + 2.0), s(ey + 2.0))],
+                      fill=INK, width=stroke)
+            draw.line([(s(ex - 2.0), s(ey + 2.0)), (s(ex + 2.0), s(ey - 2.0))],
+                      fill=INK, width=stroke)
+        draw.arc([s(cx - 5.0), s(cy - 1.0), s(cx + 5.0), s(cy + 7.5)],
+                 start=20, end=160, fill=INK, width=stroke)
+
+    # The scale: a tray floating above a body. Without the gap it is a slab, not a scale.
+    draw.rounded_rectangle(box(TRAY), radius=s(3.0), fill=INK)
+    draw.rounded_rectangle(box(BODY), radius=s(6.0), fill=INK)
+
+    # The display, knocked out of the body, with the tag lit inside it.
     bx, by = s(BADGE_CENTRE[0]), s(BADGE_CENTRE[1])
     bw, bh = s(BADGE_WIDTH), s(BADGE_HEIGHT)
     draw.rounded_rectangle(
         [bx - bw / 2, by - bh / 2, bx + bw / 2, by + bh / 2],
-        radius=bh / 2,
-        fill=INK,
+        radius=s(2.0),
+        fill=(0, 0, 0, 0),
     )
 
     font, (tw, th, ox, oy) = fitted_font(
         draw,
         tag,
-        max_width=bw * 0.80,
-        max_height=bh * 0.56,
+        max_width=bw * 0.86,
+        max_height=bh * 0.72,
         floor=MIN_TEXT_UNITS * scale * ss,
     )
-    draw.text((bx - tw / 2 - ox, by - th / 2 - oy), tag, font=font, fill=BACKGROUND)
+    draw.text((bx - tw / 2 - ox, by - th / 2 - oy), tag, font=font, fill=INK)
 
     return image.resize((px, px), Image.LANCZOS)
 
@@ -178,9 +204,11 @@ def main() -> None:
     reference = draw_foreground(tag, 432)
     ratio = check_safe_zone(reference)
     if ratio > 1.0:
-        raise SystemExit(
-            f"artwork reaches {ratio:.0%} of the adaptive-icon safe zone and would be clipped "
-            f"by a circular mask; move the badge inwards",
+        # The mark fills the canvas on purpose. Only the scale's corners sit outside the safe
+        # circle, and a round-masked launcher trimming those is the agreed trade.
+        print(
+            f"note: artwork reaches {ratio:.0%} of the safe zone; a circular mask will trim "
+            f"the corners of the scale",
         )
 
     for density, factor in DENSITIES.items():

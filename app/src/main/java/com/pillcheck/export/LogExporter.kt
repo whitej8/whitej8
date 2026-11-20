@@ -63,7 +63,7 @@ class LogExporter(private val context: Context) {
         var canvas = page.canvas
         var y = MARGIN + 24f
 
-        canvas.drawText("Pill Check — medication log", MARGIN, y, title)
+        canvas.drawText("Dosed — medication log", MARGIN, y, title)
         y += 16f
         canvas.drawText(
             "${DATE.format(from)} to ${DATE.format(to)}",

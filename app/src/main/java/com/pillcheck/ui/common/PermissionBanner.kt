@@ -95,7 +95,7 @@ fun PermissionBanners(
                         onClick = {
                             val intent = gap.settingsIntent
                             when {
-                                // SMS can still be asked for with the normal prompt, unless she
+                                // SMS can still be asked for with the normal prompt, unless they
                                 // has refused twice and Android stopped showing it.
                                 gap.kind == PermissionWatch.Kind.SMS && !smsAsked -> {
                                     smsAsked = true

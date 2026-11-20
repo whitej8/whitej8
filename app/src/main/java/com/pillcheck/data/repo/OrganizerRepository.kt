@@ -9,7 +9,7 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * The pill organizer: the layout she fills, when to remind her, and which fills have been
+ * The pill organizer: the layout they fill, when to remind them, and which fills have been
  * verified. Fills are not part of the doctor log -- they are about the box, not about a dose.
  */
 class OrganizerRepository(private val dao: OrganizerDao) {

@@ -12,7 +12,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * The doctor log: one row per medicine per dose, kept on her phone indefinitely.
+ * The doctor log: one row per medicine per dose, kept on their phone indefinitely.
  *
  * Rows are written only when a dose closes, so there is nowhere for a delay, a retake count or a
  * location to end up in something a doctor reads.

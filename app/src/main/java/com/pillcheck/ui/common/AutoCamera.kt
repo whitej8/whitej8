@@ -135,8 +135,8 @@ fun AutoCamera(
             Spacer(Modifier.height(8.dp))
             Text(
                 if (cameraRefused) {
-                    "Pill Check can't check a dose without it. If the prompt stopped appearing, " +
-                        "turn the camera on for Pill Check in Android's app settings."
+                    "Dosed can't check a dose without it. If the prompt stopped appearing, " +
+                        "turn the camera on for Dosed in Android's app settings."
                 } else {
                     "The photo is the proof, and it is never stored."
                 },
@@ -195,8 +195,8 @@ fun AutoCamera(
         }
     }
 
-    // Auto-capture waits for her to hold still, so she is handling pills rather than touching
-    // the screen -- and the display timeout runs out from under her, locking the phone
+    // Auto-capture waits for them to hold still, so they are handling pills rather than touching
+    // the screen -- and the display timeout runs out from under them, locking the phone
     // mid-dose. Hold the screen awake for as long as the camera is open.
     val view = LocalView.current
     DisposableEffect(view) {
@@ -286,7 +286,7 @@ fun AutoCamera(
     }
 }
 
-/** CameraX hands back a rotated buffer; the pipeline wants it the way she held the phone. */
+/** CameraX hands back a rotated buffer; the pipeline wants it the way they held the phone. */
 internal fun ImageProxy.toUprightBitmap(): Bitmap {
     val bitmap = toBitmap()
     val rotation = imageInfo.rotationDegrees

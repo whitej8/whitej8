@@ -9,7 +9,7 @@ import kotlin.math.abs
  * second. All three can be read from the preview's luma plane alone, which is why this works at
  * preview frame rate without converting anything to a bitmap.
  *
- * After a failed check it re-arms only once the frame actually changes -- she moved a pill, or
+ * After a failed check it re-arms only once the frame actually changes -- they moved a pill, or
  * the light changed -- so a retake needs no tap but a motionless phone does not fire twice at
  * the same wrong picture.
  *

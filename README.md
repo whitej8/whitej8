@@ -1,8 +1,8 @@
 # Pill Check
 
-One Android app on her phone. Before a dose alarm can clear, she photographs that dose's
-medicines in the app and her phone checks them on-device. When a dose is late, wrong, partial or
-missed, a text goes out from her SIM to everyone on the SMS list.
+One Android app on their phone. Before a dose alarm can clear, they photograph that dose's
+medicines in the app and their phone checks them on-device. When a dose is late, wrong, partial or
+missed, a text goes out from their SIM to everyone on the SMS list.
 
 Built from `Pill Check: Android App Spec` (updated 13 Nov 2026). This README says what is
 implemented, what was verified, where the code deviates from the spec and why, and what is left.
@@ -14,7 +14,7 @@ implemented, what was verified, where the code deviates from the spec and why, a
 Everything else is detail.
 
 1. **A matching photo is the only way to clear a dose.** No dismiss, no skip, no "log anyway".
-   The single exception is a *missing-only* result she explicitly logs as a partial dose, which
+   The single exception is a *missing-only* result they explicitly logs as a partial dose, which
    texts the SMS list. One code path closes a dose: `DoseCoordinator.closeWithPhoto`.
 2. **The alarm always stops.** At the missed cutoff the dose closes as Missed and the SMS list is
    told. A dose that can no longer be cleared cannot keep sounding through the night —
@@ -140,7 +140,7 @@ a row on one dose — extra, wrong or unknown, not image quality or missing — 
 
 ### The dose signature
 
-The question she is actually answering is "is this the right handful for this dose?", which is an
+The question they are actually answering is "is this the right handful for this dose?", which is an
 easier question than naming every pill. Three indistinguishable white tablets plus one yellow
 oval is still a distinctive *ensemble*. `DoseDescriptor` builds an order-invariant descriptor from
 the mean embedding, mean colour histogram, sorted size ratios, shape spread and pill count;
@@ -196,14 +196,14 @@ the app could not honour. Do Not Disturb bypass stays the phone owner's own sett
 
 ## Privacy
 
-| Stays on her phone | Goes out in a text |
+| Stays on their phone | Goes out in a text |
 | --- | --- |
 | dose photos — never stored at all | dose time, status, medicine names |
 | enrollment photos, embeddings, colour features | how late a dose was |
-| the dose log (exported only when she chooses) | the reason a dose was partial |
+| the dose log (exported only when they choose) | the reason a dose was partial |
 | home Wi-Fi name, router ID, coordinates | days of supply left, for a refill |
 | the travel home | — |
-| delays, retakes, whether she was away | — |
+| delays, retakes, whether they were away | — |
 
 Delays, retake counts and "waiting until home" live in `AlarmState`, which is deleted when the
 dose closes and never copied into the log — which is why the log has no column for any of them.
@@ -220,7 +220,7 @@ Home is matched by **router ID**, so a neighbour's identically named network doe
 travel home is matched by **network name**, because a hotel serves one name from dozens of access
 points — that asymmetry is in `Place.matchesWifi` and it is deliberate. `HomeMonitorService` runs
 only while a dose is actually held by Take at home, and stops itself the moment nothing is
-waiting. Location is asked when she sets home, not at first launch.
+waiting. Location is asked when they set home, not at first launch.
 
 Travel mode is a short conversation, so it is modelled as one: `TravelMode.evaluate()` returns the
 next question to ask and the UI asks exactly that — are you traveling, set this as home, when do
@@ -320,7 +320,7 @@ beyond it:
 - **The SMS outbox.** The spec says texts, not how they survive a failed send. They are queued per
   recipient and retried, because a late alert is the one thing that must not silently vanish.
 - **The update manifest must be HTTPS**, and the APK too. The signing key is the only thing between
-  a release host and her phone.
+  a release host and their phone.
 
 ---
 
@@ -328,11 +328,11 @@ beyond it:
 
 - A photo proves the medicines were present, **not that they were swallowed**. The spec says so
   and the app says so, on the alarm and on the result.
-- The check is a cross-check against her own enrollment, **not a pharmacist**. The label is the
+- The check is a cross-check against their own enrollment, **not a pharmacist**. The label is the
   authority.
 - Small white round tablets are the hard case. Imprints are unreadable in a phone photo so no OCR
   is attempted; two of them will likely be flagged as lookalikes and only count-checked. The dose
   signature is the answer to that, and it needs ten matching photos per dose time before it helps.
 - A refill from a different generic maker can change colour or shape. Today that shows up as
-  repeated mismatches and she re-enrolls; detecting the spike automatically is not built.
+  repeated mismatches and they re-enrolls; detecting the spike automatically is not built.
 - A white pill on a white surface will not be found. The retake message says to change surface.

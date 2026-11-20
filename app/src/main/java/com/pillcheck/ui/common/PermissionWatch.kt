@@ -31,7 +31,7 @@ object PermissionWatch {
         val kind: Kind,
     )
 
-    enum class Kind { NOTIFICATIONS, SMS, EXACT_ALARMS, FULL_SCREEN, INSTALL_PACKAGES }
+    enum class Kind { NOTIFICATIONS, SMS, EXACT_ALARMS, FULL_SCREEN, INSTALL_PACKAGES, DND }
 
     fun notificationsGranted(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -62,6 +62,20 @@ object PermissionWatch {
         return manager.canUseFullScreenIntent()
     }
 
+    /**
+     * Whether the dose alarm may sound through Do Not Disturb.
+     *
+     * The channel asks to bypass it, but the request is ignored until this is granted, and the
+     * failure is silent: the alarm simply does not make a noise at the hour it matters most.
+     */
+    fun canBypassDoNotDisturb(context: Context): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        return manager.isNotificationPolicyAccessGranted
+    }
+
+    fun doNotDisturbSettings(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+
     fun appSettings(context: Context): Intent = Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", context.packageName, null),
@@ -83,7 +97,7 @@ object PermissionWatch {
         }
 
     /**
-     * The gaps worth interrupting her for, worst first.
+     * The gaps worth interrupting them for, worst first.
      *
      * @param hasRecipients whether anyone is on the SMS list; without one, SMS being off costs
      *   nothing and saying so would be noise
@@ -131,6 +145,17 @@ object PermissionWatch {
                     null
                 },
                 kind = Kind.EXACT_ALARMS,
+            )
+        }
+
+        if (!canBypassDoNotDisturb(context)) {
+            gaps += Gap(
+                title = "Do Not Disturb will silence the alarm",
+                consequence = "The dose alarm will not sound while the phone is on Do Not " +
+                    "Disturb, which is usually overnight.",
+                actionLabel = "Allow through Do Not Disturb",
+                settingsIntent = doNotDisturbSettings(),
+                kind = Kind.DND,
             )
         }
 

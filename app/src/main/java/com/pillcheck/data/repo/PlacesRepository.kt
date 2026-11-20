@@ -16,7 +16,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Home and the travel home. Both live only on her phone: nothing about where she is ever goes
+ * Home and the travel home. Both live only on their phone: nothing about where they are ever goes
  * into a text, the log or an export.
  */
 class PlacesRepository(private val dao: PlaceDao) {
@@ -93,7 +93,7 @@ class PlacesRepository(private val dao: PlaceDao) {
 
     suspend fun delete(id: String) = dao.delete(id)
 
-    /** The active place her current Wi-Fi identifies, or null. */
+    /** The active place their current Wi-Fi identifies, or null. */
     suspend fun matchingWifi(ssid: String?, bssid: String?, today: LocalDate): Place? =
         active(today).firstOrNull { it.matchesWifi(ssid, bssid) }
 

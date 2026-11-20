@@ -18,7 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Travel mode, driven by a GPS check each time she opens the app or acts on a dose alarm.
+ * Travel mode, driven by a GPS check each time they open the app or act on a dose alarm.
  *
  * The sequence the spec describes is a short conversation, so it is modelled as one: each call
  * to [evaluate] returns the next thing to ask, and the UI asks exactly that. Saying no parks the

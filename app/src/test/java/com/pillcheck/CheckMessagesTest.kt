@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The retake copy from the spec's table. She reads these, so they are tested. */
+/** The retake copy from the spec's table. They read these, so they are tested. */
 class CheckMessagesTest {
 
     private fun expect(medId: String, count: Int, name: String) =
@@ -24,50 +24,49 @@ class CheckMessagesTest {
     }
 
     @Test
-    fun `too few names the count and the missing medicine, and offers the partial log`() {
+    fun `too few names only the medicine that is not there`() {
         val comparison = PillMatcher.compare(
             expected = listOf(expect("a", 3, "Med A"), expect("b", 1, "Med B")),
             identifications = listOf(found("a"), found("a"), found("a")),
         )
         assertEquals(
-            "Found 3, expected 4. Missing: 1 × Med B. Retake, or Log partial dose.",
+            "Med B not found.",
             CheckMessages.forComparison(comparison, names),
         )
     }
 
     @Test
-    fun `too many names the extra medicine`() {
+    fun `too many says how many too many`() {
         val comparison = PillMatcher.compare(
             expected = listOf(expect("a", 1, "Med A"), expect("c", 1, "Med C")),
             identifications = listOf(found("a"), found("c"), found("c")),
         )
         assertEquals(
-            "Found 3, expected 2. Extra: 1 × Med C.",
+            "1 pill too many.",
             CheckMessages.forComparison(comparison, names),
         )
     }
 
     @Test
-    fun `a wrong medicine names what was expected and what was seen`() {
+    fun `a wrong medicine names the one that is unaccounted for`() {
         val comparison = PillMatcher.compare(
             expected = listOf(expect("a", 1, "Med A")),
             identifications = listOf(found("a"), found("d")),
         )
         assertEquals(
-            "1 pill isn't part of this dose. Expected Med A, saw Med D.",
+            "Med D is not part of this dose.",
             CheckMessages.forComparison(comparison, names),
         )
     }
 
     @Test
-    fun `an unknown medicine points her at the prescription`() {
+    fun `an unknown medicine says it was not recognised`() {
         val comparison = PillMatcher.compare(
             expected = listOf(expect("a", 2, "Med A")),
             identifications = listOf(found("a"), found(null)),
         )
         assertEquals(
-            "1 pill doesn't match any of your medicines. If your prescription changed, " +
-                "update it in Meds.",
+            "1 pill not recognised.",
             CheckMessages.forComparison(comparison, names),
         )
     }
@@ -82,7 +81,7 @@ class CheckMessagesTest {
     }
 
     @Test
-    fun `nothing found blames the surface, not her`() {
+    fun `nothing found blames the surface, not the person`() {
         val comparison = PillMatcher.compare(
             expected = listOf(expect("a", 2, "Med A")),
             identifications = emptyList(),

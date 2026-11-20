@@ -10,7 +10,7 @@ import com.google.mediapipe.tasks.vision.imageembedder.ImageEmbedder
 import java.io.Closeable
 import kotlin.math.sqrt
 
-/** Turns a cropped pill into a vector that can be compared to her enrolled references. */
+/** Turns a cropped pill into a vector that can be compared to their enrolled references. */
 interface PillEmbedder : Closeable {
     val name: String
     fun embed(crop: Bitmap): FloatArray

@@ -63,7 +63,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The spec's GPS check: each time she opens the app, see whether she is far from home.
+        // The spec's GPS check: each time they open the app, see whether they are far from home.
         lifecycleScope.launch {
             runCatching { PillCheckApp.graph(this@MainActivity).coordinator.announceResetIfFresh() }
         }

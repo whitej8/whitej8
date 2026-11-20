@@ -10,7 +10,7 @@ import com.pillcheck.notify.Notifications
 import java.time.Instant
 
 /**
- * Exact alarms are the whole mechanism. Her phone is the only source of every alarm and every
+ * Exact alarms are the whole mechanism. Their phone is the only source of every alarm and every
  * text, so if an alarm does not fire, nothing happens at all.
  *
  * `setExactAndAllowWhileIdle` is the only API that fires reliably in Doze. It is rate-limited to

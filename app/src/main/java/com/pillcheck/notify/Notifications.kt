@@ -3,6 +3,9 @@ package com.pillcheck.notify
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
+import android.media.AudioAttributes
+import android.net.Uri
+import android.provider.Settings
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -32,16 +35,48 @@ class Notifications(private val context: Context) {
 
     private val manager = NotificationManagerCompat.from(context)
 
-    fun ensureChannels() {
+    /**
+     * Which alarm channel the next dose alarm is posted to.
+     *
+     * A channel's sound is fixed once Android has seen the channel, so choosing a different
+     * sound means a differently named channel. Until [ensureChannels] has been told which one
+     * that is, the base channel is used: worst case the phone plays its own alarm sound, which
+     * is far better than posting to a channel that does not exist and sounding nothing at all.
+     */
+    @Volatile
+    private var alarmChannelId: String = CHANNEL_ALARM
+
+    /**
+     * @param alarmSoundUri the chosen alarm sound, or blank for the phone's own
+     * @param serial [com.pillcheck.domain.AppSettings.alarmChannelSerial]
+     */
+    fun ensureChannels(alarmSoundUri: String = "", serial: Int = 0) {
+        val id = if (serial <= 0) CHANNEL_ALARM else "${CHANNEL_ALARM}_$serial"
+        val sound = alarmSoundUri.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: Settings.System.DEFAULT_ALARM_ALERT_URI
+
         val alarm = NotificationChannel(
-            CHANNEL_ALARM,
+            id,
             context.getString(R.string.channel_alarm_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.channel_alarm_desc)
             enableVibration(true)
-            // Do Not Disturb bypass is the phone owner's own setting; we do not force it.
-            setBypassDnd(false)
+            // A dose alarm has to sound through Do Not Disturb: a dose missed because the
+            // phone was on silent overnight is the failure this app exists to prevent. The
+            // request is only honoured once Do Not Disturb access has been granted, which is
+            // asked for during setup; without it this line is quietly ignored.
+            setBypassDnd(true)
+            // Alarm stream rather than notification stream, so it follows the alarm volume and
+            // not the one people turn down.
+            setSound(
+                sound,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
         }
         val reminders = NotificationChannel(
             CHANNEL_REMINDERS,
@@ -50,6 +85,11 @@ class Notifications(private val context: Context) {
         ).apply { description = context.getString(R.string.channel_reminders_desc) }
 
         manager.createNotificationChannels(listOf(alarm, reminders))
+        alarmChannelId = id
+
+        // Old serials are left behind rather than deleted, because deleting a channel keeps
+        // its settings on file and hands them back if the id is ever reused. They are invisible
+        // once nothing posts to them.
     }
 
     val canPost: Boolean
@@ -58,7 +98,7 @@ class Notifications(private val context: Context) {
 
     /**
      * "9:00 AM: take 4 pills", with Take now / Delay / Take at home. Take at home appears only
-     * when she is away, because offering it at home would be a button that does nothing.
+     * when they are away, because offering it at home would be a button that does nothing.
      */
     fun showDoseAlarm(
         eventId: String,
@@ -72,7 +112,7 @@ class Notifications(private val context: Context) {
     ) {
         val time = TIME.format(scheduledAt.atZone(zone))
         val title = if (pillCount > 0) "$time: take $pillCount pills" else "$time: take your dose"
-        val body = context.getString(R.string.proof_note)
+        val body = context.getString(R.string.alarm_body)
 
         val builder = baseAlarm(eventId)
             .setContentTitle(title)
@@ -101,7 +141,7 @@ class Notifications(private val context: Context) {
         post(notificationId(eventId), builder.build())
     }
 
-    /** Held by Take at home: visible and open, but quiet until she arrives. */
+    /** Held by Take at home: visible and open, but quiet until they arrive. */
     fun showWaitingForHome(
         eventId: String,
         doseName: String,
@@ -112,11 +152,9 @@ class Notifications(private val context: Context) {
             .setContentTitle("Waiting until you're home")
             .setContentText("$doseName due by ${TIME.format(dueBy.atZone(zone))}")
             .setSilent(true)
-            .addAction(
-                0,
-                context.getString(R.string.action_im_home),
-                actionIntent(NotificationActionReceiver.ACTION_IM_HOME, eventId),
-            )
+            // No "I'm home" button. Confirming something the phone can already tell is a
+            // question for the sake of asking, and the dose comes back by itself a few minutes
+            // after the Wi-Fi says the phone is back. "Take now" stays for getting on with it.
             .addAction(
                 0,
                 context.getString(R.string.action_take_now),
@@ -157,7 +195,7 @@ class Notifications(private val context: Context) {
     fun showUpdateAvailable(versionName: String) {
         val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_pill)
-            .setContentTitle("Pill Check $versionName is available")
+            .setContentTitle("Dosed $versionName is available")
             .setContentText("Open Settings to install it.")
             .setAutoCancel(true)
             .setContentIntent(openApp("update"))
@@ -191,7 +229,7 @@ class Notifications(private val context: Context) {
     // ---------------------------------------------------------------- plumbing
 
     private fun baseAlarm(eventId: String) =
-        NotificationCompat.Builder(context, CHANNEL_ALARM)
+        NotificationCompat.Builder(context, alarmChannelId)
             .setSmallIcon(R.drawable.ic_pill)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)

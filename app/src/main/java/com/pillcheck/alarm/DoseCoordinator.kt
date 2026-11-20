@@ -35,7 +35,7 @@ import java.time.ZoneId
  *
  * Two rules the whole thing rests on:
  *  - **a matching photo is the only way to clear a dose.** Delay and Take at home move when the
- *    alarm next sounds; neither closes it. The sole exception is a missing-only result she
+ *    alarm next sounds; neither closes it. The sole exception is a missing-only result they
  *    explicitly logs as a partial dose.
  *  - **the alarm always stops.** At the missed cutoff the dose closes as Missed, so a dose that
  *    can no longer be cleared cannot keep sounding through the night.
@@ -71,6 +71,13 @@ class DoseCoordinator(
 
         for (slot in slots) {
             val next = DoseTimeline.nextOccurrence(slot, now, zoneId) ?: continue
+            // A dose time whose every medicine is a finished course has nothing left to
+            // alarm about. It is skipped rather than deleted, so renewing one of them brings
+            // the dose back without the schedule having to be rebuilt by hand.
+            if (!stillPrescribed(slot, next)) {
+                alarms.cancelDose(DoseEvent.idFor(slot.id, next))
+                continue
+            }
             alarms.scheduleDoseDue(DoseEvent.idFor(slot.id, next), slot.id, next, next)
         }
 
@@ -160,6 +167,16 @@ class DoseCoordinator(
             return
         }
 
+        // Nothing in this dose is still prescribed. Alarming would ask for a photograph of
+        // pills that are no longer in the house, and no correct photograph could clear it.
+        // The next occurrence was armed above, so a renewed prescription resumes by itself.
+        if (!stillPrescribed(slot, scheduledAt)) {
+            alarms.cancelDose(eventId)
+            notifications.cancelDoseAlarm(eventId)
+            alarmStates.clear(eventId)
+            return
+        }
+
         val cutoff = DoseTimeline.missedCutoffAt(slots, scheduledAt, zoneId, current)
         val state = alarmStates.ensure(
             eventId = eventId,
@@ -191,7 +208,7 @@ class DoseCoordinator(
         )
 
         // The late text goes out the first time the alarm repeats, which is T+delay -- or
-        // arrival+delay for a dose that was held until she got home.
+        // arrival+delay for a dose that was held until they got home.
         val lateFrom = state.homeArrivalAt ?: scheduledAt
         val lateDueAt = lateFrom.plus(current.alertDelay)
         var updated = state
@@ -221,7 +238,7 @@ class DoseCoordinator(
         val state = alarmStates.get(eventId) ?: return
         val slot = prescription.slot(state.slotId) ?: return
         val current = settings.current()
-        val at = now.plus(current.alertDelay).takeIf { it.isBefore(state.missedCutoffAt) }
+        val at = now.plus(SNOOZE).takeIf { it.isBefore(state.missedCutoffAt) }
         if (at == null) {
             closeAsMissed(slot, state, now)
             return
@@ -241,7 +258,7 @@ class DoseCoordinator(
     }
 
     /**
-     * Holds the alarm until she gets home. The late text moves to arrival + delay; the missed
+     * Holds the alarm until they get home. The late text moves to arrival + delay; the missed
      * cutoff still applies, so this cannot hold a dose open forever.
      */
     suspend fun onTakeAtHome(eventId: String, now: Instant = Instant.now()) {
@@ -254,38 +271,36 @@ class DoseCoordinator(
         HomeMonitorService.start(context)
     }
 
-    /** Wi-Fi, geofence, Bluetooth or the manual "I'm home" button. */
+    /**
+     * Wi-Fi or the geofence says the phone is home again.
+     *
+     * The dose is scheduled rather than shown, [ARRIVAL_GRACE] from now, so the ordinary
+     * dose-due path posts it a few minutes after the door shuts instead of on the doorstep.
+     */
     suspend fun onHomeArrival(now: Instant = Instant.now()) {
         val waiting = alarmStates.waitingForHome()
         if (waiting.isEmpty()) {
             HomeMonitorService.stop(context)
             return
         }
-        val current = settings.current()
         for (state in waiting) {
             val slot = prescription.slot(state.slotId) ?: continue
             if (!now.isBefore(state.missedCutoffAt)) {
                 closeAsMissed(slot, state, now)
                 continue
             }
+            // Past the cutoff the grace would swallow the reminder entirely, so it fires now.
+            val at = now.plus(ARRIVAL_GRACE)
+                .takeIf { it.isBefore(state.missedCutoffAt) }
+                ?: now
             alarmStates.put(
                 state.copy(
                     waitingForHome = false,
                     homeArrivalAt = now,
-                    nextAlarmAt = now,
+                    nextAlarmAt = at,
                 ),
             )
-            val expectation = expectationFor(slot, state.scheduledAt)
-            notifications.showDoseAlarm(
-                eventId = state.eventId,
-                doseName = slot.name,
-                pillCount = expectation.totalCount,
-                scheduledAt = state.scheduledAt,
-                awayFromHome = false,
-                fullScreen = current.fullScreenAlarm,
-            )
-            val at = now.plus(current.alertDelay).takeIf { it.isBefore(state.missedCutoffAt) }
-            if (at != null) alarms.scheduleDoseDue(state.eventId, slot.id, state.scheduledAt, at)
+            alarms.scheduleDoseDue(state.eventId, slot.id, state.scheduledAt, at)
         }
         HomeMonitorService.stop(context)
     }
@@ -329,7 +344,7 @@ class DoseCoordinator(
     }
 
     /**
-     * "Log partial dose": everything found was correct, something was missing, and she chose to
+     * "Log partial dose": everything found was correct, something was missing, and they chose to
      * log it. The one case where a dose closes without a complete match.
      */
     suspend fun onLogPartial(
@@ -341,6 +356,25 @@ class DoseCoordinator(
         taken = comparison.takenCounts,
         descriptor = null,
         partial = true,
+        now = now,
+    )
+
+    /**
+     * Cleared by hand after a check that would not pass.
+     *
+     * A photo is still required to get here -- this is only offered once one has been taken and
+     * refused -- but a dose that was actually swallowed must not become a missed dose because
+     * the counter was the same colour as the tablets. Rejecting a correct dose is the expensive
+     * mistake for a reminder, so there is a way out, and the log records that nothing matched.
+     */
+    suspend fun onSelfCleared(
+        expectation: ExpectedDose.Expectation,
+        now: Instant = Instant.now(),
+    ): DoseEvent = closeWithPhoto(
+        expectation = expectation,
+        taken = expectation.asDoseItems().associate { it.medId to it.count },
+        descriptor = null,
+        partial = false,
         now = now,
     )
 
@@ -471,6 +505,20 @@ class DoseCoordinator(
 
     // ------------------------------------------------------------------ expectations
 
+    /**
+     * Whether any medicine in [slot] is still a live prescription on [at]'s date.
+     *
+     * A course that has run out stops being part of its dose (see [ExpectedDose.compute]), and
+     * a dose with nothing left in it must stop alarming rather than becoming an alarm that
+     * cannot be cleared.
+     */
+    private suspend fun stillPrescribed(slot: DoseSlot, at: Instant): Boolean {
+        if (slot.items.isEmpty()) return false
+        val on = at.atZone(zone()).toLocalDate()
+        val meds = medications.byId()
+        return slot.items.any { meds[it.medId]?.activeOn(on) == true }
+    }
+
     /** What the camera should see for this dose, including anything carried over. */
     suspend fun expectationFor(slot: DoseSlot, scheduledAt: Instant): ExpectedDose.Expectation {
         val previous = log.mostRecentBefore(scheduledAt)
@@ -479,6 +527,7 @@ class DoseCoordinator(
             scheduledAt = scheduledAt,
             medications = medications.byId(),
             previousEvent = previous,
+            zone = zone(),
         )
     }
 
@@ -518,7 +567,7 @@ class DoseCoordinator(
         }
     }
 
-    /** No text for this one: the box is hers to fill, and the SMS list cannot help. */
+    /** No text for this one: the box is theirs to fill, and the SMS list cannot help. */
     suspend fun maybeShowFillReminder(today: LocalDate) {
         if (!organizer.fillDue(today) && !organizer.earlyNoticeDue(today)) return
         notifications.showFillReminder(organizer.earlyNoticeDue(today) && !organizer.fillDue(today))
@@ -534,5 +583,24 @@ class DoseCoordinator(
     private companion object {
         const val TAG = "DoseCoordinator"
         const val WRONG_PHOTO_TEXT_AT = 2
+
+        /**
+         * The snooze the alarm offers, kept separate from the configured alert delay: pressing
+         * it should put the alarm off, not move when the SMS list is told the dose is late.
+         *
+         * Ten minutes is also near the floor of what the phone will honour -- Android throttles
+         * exact alarms in Doze to roughly one per app every nine minutes -- so a shorter snooze
+         * would be a number the app could not keep.
+         */
+        val SNOOZE: Duration = Duration.ofMinutes(10)
+
+        /**
+         * How long after getting home the held dose waits before it asks.
+         *
+         * Arriving home is bags, coat and the door, and an alarm in that moment is one more
+         * thing to put down and forget about -- which is the exact failure this feature exists
+         * to prevent.
+         */
+        val ARRIVAL_GRACE: Duration = Duration.ofMinutes(5)
     }
 }

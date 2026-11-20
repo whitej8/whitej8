@@ -12,12 +12,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * "Am I at home right now?" Wi-Fi is the primary signal: it answers within seconds of her phone
+ * "Am I at home right now?" Wi-Fi is the primary signal: it answers within seconds of their phone
  * joining the router, and home is matched by router ID so a neighbour's identically named
  * network does not count.
  *
  * Reading Wi-Fi identity on Android 10+ needs location permission, which is why setup asks for
- * it when she sets home and not before. Without it this returns null and the app falls back to
+ * it when they set home and not before. Without it this returns null and the app falls back to
  * the geofence and the manual "I'm home" button.
  */
 class HomePresence(
@@ -53,7 +53,7 @@ class HomePresence(
     }
 
     /**
-     * Take at home is offered only when she is away. With no home set, or no readable Wi-Fi
+     * Take at home is offered only when they are away. With no home set, or no readable Wi-Fi
      * identity, the button is hidden rather than offered misleadingly.
      */
     suspend fun isAwayFromHome(today: LocalDate = LocalDate.now(zone())): Boolean {

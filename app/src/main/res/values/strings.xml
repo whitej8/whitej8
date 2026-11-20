@@ -1,7 +1,8 @@
 <resources>
     <!-- The launcher label is generated in build.gradle.kts as app_label, so it can carry the
          release-candidate tag. This is the plain product name, for anywhere that wants it. -->
-    <string name="app_name">Pill Check</string>
+    <string name="app_name">Dosed</string>
+    <string name="tagline">Organize your drugs</string>
 
     <string name="channel_alarm_name">Dose alarm</string>
     <string name="channel_alarm_desc">Sounds at each dose time and every alert delay until a matching photo clears it.</string>
@@ -9,12 +10,11 @@
     <string name="channel_reminders_desc">Pharmacy refills, pill organizer fills, updates.</string>
 
     <string name="action_take_now">Take now</string>
-    <string name="action_delay">Delay</string>
-    <string name="action_take_at_home">Take at home</string>
+    <string name="action_delay">In 10 min</string>
+    <string name="action_take_at_home">At home</string>
     <string name="action_im_home">I\'m home</string>
     <string name="action_fill_now">Fill now</string>
     <string name="action_dismiss">Dismiss</string>
 
-    <string name="proof_note">A photo proves the medicines were there, not that they were swallowed.</string>
-    <string name="label_authority">This is a cross-check against your own enrollment, not a pharmacist. The label is the authority.</string>
+    <string name="alarm_body">Photograph them to clear this.</string>
 </resources>

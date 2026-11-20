@@ -66,9 +66,9 @@ object AlertComposer {
         "$medicine pharmacy refill needed: $daysLeft days left",
     )
 
-    /** "Pill Check was reset on her phone" */
+    /** "Dosed was reset on this phone" */
     fun appReset() = Alert(
         AlertType.APP_RESET,
-        "Pill Check was reset on her phone",
+        "Dosed was reset on this phone",
     )
 }

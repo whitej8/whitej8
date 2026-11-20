@@ -60,7 +60,7 @@ class MedicationRepository(private val dao: MedicationDao) {
 
     suspend fun referenceCount(medId: String): Int = dao.referenceCount(medId)
 
-    /** One enrollment photo: 8 to 10 per medicine, both sides, mixed lighting, her surfaces. */
+    /** One enrollment photo: 8 to 10 per medicine, both sides, mixed lighting, their surfaces. */
     suspend fun addReference(medId: String, photoUri: String, features: PillFeatures) {
         dao.upsertReference(
             MedReferenceEntity(
@@ -163,16 +163,35 @@ class MedicationRepository(private val dao: MedicationDao) {
             val type = runCatching { MedicineType.valueOf(med.type) }
                 .getOrDefault(MedicineType.PILL)
             if (!type.countable) continue
+            // A course that has run out does not need refilling; it needs renewing, which is
+            // the lapsed notice's job rather than this one's.
+            if (med.endsOn?.let { today.isAfter(LocalDate.ofEpochDay(it)) } == true) continue
             val perDay = dailyUnitsByMed[med.id] ?: continue
             if (perDay <= 0.0) continue
+            // No count means no refill reminder. Entering one is optional, and zero is what an
+            // unanswered "how many do you have?" leaves behind -- so without this, every
+            // medicine whose count was skipped announces that it has run out on day one.
+            // A genuine empty bottle is not lost: the warning for that fires while the count
+            // is still positive, at the threshold below.
+            if (med.countOnHand <= 0.0) continue
             val daysLeft = floor(med.countOnHand / perDay).toInt()
             if (daysLeft > med.refillThresholdDays) continue
-            // Shown once a day until she logs the refill, not once ever.
+            // Shown once a day until they log the refill, not once ever.
             if (med.refillPromptedOn == today.toEpochDay()) continue
             due += RefillDue(med.toDomain(), daysLeft)
         }
         return due
     }
+
+    /**
+     * Medicines whose prescription has run out as of [today].
+     *
+     * They stay in the list and stop being put into doses. Surfacing them is the other half of
+     * that: a reminder that quietly stops is indistinguishable from a reminder that broke, so
+     * the day a course ends has to be visible rather than merely obeyed.
+     */
+    suspend fun lapsed(today: LocalDate): List<Medication> =
+        medications().filter { it.lapsedOn(today) }
 
     suspend fun markRefillPrompted(medId: String, today: LocalDate) =
         dao.setRefillPromptedOn(medId, today.toEpochDay())
