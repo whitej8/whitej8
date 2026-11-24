@@ -1,6 +1,6 @@
 # Dosed, build specification
 
-Version 2.0, 20 Nov 2026. Single source of truth.
+Version 2.1, 23 Nov 2026. Single source of truth.
 
 ## 0. What this replaces
 
@@ -224,12 +224,19 @@ Three outcomes follow a capture:
 
 | Outcome | What happens |
 | --- | --- |
-| **Check passes** | Dose closes as Taken. Camera closes. No message to anyone. The photo is discarded. |
-| **Something is wrong** | The specific problem is shown over the live preview, with a correction to try. Retaking is automatic once the picture actually changes. Alongside it, and from the first failure, sits **Taken anyway**. |
-| **Taken anyway** | Dose closes as Cleared by hand. The photo and what the check said are sent to the caregiver. See section 6. |
+| **Check passes** | The screen says **You Dosed** and the dose closes as Taken. Camera closes. No message to anyone. The photo is discarded. |
+| **Something's not right** | The specific problem is shown over the live preview, with the one change that would fix it. Retaking is automatic once the picture actually changes. Alongside it, and from the first failure, sits **I checked, these are right**. |
+| **I checked, these are right** | Dose closes as Cleared by hand. The photo and what the check said are sent to the caregiver. See section 6. |
 
 There is no retake quota before the override appears. Making someone fight the camera twice
 before letting them out is that recoverable cost charged twice over.
+
+**Those three phrases are the wording, not a paraphrase of it.** A pass reads **You Dosed**, a
+failure reads **Something's not right**, and the override button reads **I checked, these are
+right**. The override is written in the person's own voice because it is an assertion, not a skip:
+a button that says only "anyway" reads as a way past the check, where this one says what the person
+is vouching for. Where this document names one of the three it uses these words, and the UI uses no
+others.
 
 ### Why the override and the audit are one feature
 
@@ -239,7 +246,7 @@ being split, a medicine that ran out) gets corrected. That is why the image goes
 
 **The override does not lower the bar for the check.** The app is expected to be correct. The
 override is there so nobody is ever trapped by the app, not to excuse the app being wrong. A
-person tapping Taken anyway regularly is a defect to fix, and the caregiver's messages are how
+person tapping the override regularly is a defect to fix, and the caregiver's messages are how
 that defect becomes visible.
 
 ### A dose with nothing to photograph
@@ -253,9 +260,9 @@ and they can reverse it with one drag.
 ### The one escape hatch
 
 If the camera cannot start at all (permission revoked, hardware busy, CameraX fails to bind), the
-dose screen shows **Taken anyway** with no capture and the text to the caregiver says so:
-"9:00 PM cleared, no photo, camera unavailable." Principle 2 outranks principle 3. This path must
-exist and must be tested by revoking the camera permission with a dose live.
+dose screen shows **I checked, these are right** with no capture, and the text to the caregiver
+says so: "9:00 PM cleared, no photo, camera unavailable." Principle 2 outranks principle 3. This
+path must exist and must be tested by revoking the camera permission with a dose live.
 
 ### What was removed
 
@@ -331,8 +338,8 @@ half-hidden pill is cannot hide the error that actually happens, which is *how m
 
 | Verdict | Condition | Screen |
 | --- | --- | --- |
-| **Done** | Every expected medicine matched, in the quantity expected, and nothing present that is not expected | Dose closes. No message to anyone. |
-| **Something is wrong** | Anything else | What could not be matched, by name where there is a name. Retake, and **Taken anyway**. |
+| **You Dosed** | Every expected medicine matched, in the quantity expected, and nothing present that is not expected | Dose closes. No message to anyone. |
+| **Something's not right** | Anything else | What could not be matched, by name where there is a name, and the one change that would fix it. Retake, and **I checked, these are right**. |
 
 There is no third verdict. A definite problem and an unreadable photo put the user in the same
 place, looking at the pills and deciding whether to fix them or clear the dose, so giving those two
@@ -353,7 +360,7 @@ that must be Metformin and Lisinopril", which is the exact thing the check exist
 > The 9 PM dose expects Metformin 1, Lisinopril 1, Atorvastatin 2. Two pills match Atorvastatin. Two
 > more overlap and neither matches individually, but Metformin and Lisinopril are the only
 > expectations left, and there is enough unaccounted-for material for them. Both expectations are
-> filled. **Done.** Nothing is shown and nothing is sent.
+> filled. **You Dosed.** Nothing is shown and nothing is sent.
 
 This is not a loosening of the check: the boundary above is what stops it becoming one. It is
 where most of the false failures were going to come from.
@@ -369,8 +376,10 @@ Three cases, in the order they are actually likely.
    sentence in the app: **"Metformin is not in the 9 PM dose."** That tells the user what to put
    back and where it belongs, which is more than any other error message manages.
 3. **Something enrolled nowhere.** Material that no match and no elimination accounts for reads as
-   "something extra". Least likely of the three, and the loosest wording, because identifying an
-   unknown object is a different and much harder problem.
+   **"Something here is not one of your medicines"**, and then **"Take it out"**. Least likely of
+   the three, and the loosest wording, because identifying an unknown object is a different and much
+   harder problem: the sentence claims no count and no identity, only that something is there and
+   what to do about it.
 
 ### Not getting the user stuck
 
@@ -381,13 +390,14 @@ The failure to design against is a person who cannot get the app to match and gi
   lying about what it sees.
 - **A repeated failure is the app's problem, not the user's.** After the **same** failure three
   times in a row (configurable, section 13), stop coaching and change what the screen offers: say
-  the dose can be cleared by hand, promote **Taken anyway**, and show **Call <caregiver>**.
+  the dose can be cleared by hand, promote **I checked, these are right**, and show
+  **Call <caregiver>**.
 - **The button says "Call" and then the caregiver's name**, taken from what was saved in setup,
   never the word "caregiver". Someone
   who has failed three photos in a row does not need a role title. It opens the dialer with the
   number already in it, through `ACTION_DIAL`, so it needs no permission and they press call
   themselves. It also sits in the menu permanently, not only after a failure.
-- **Taken anyway is on screen from the first failure**, never behind a retake quota.
+- **The override is on screen from the first failure**, never behind a retake quota.
 - **Never loop silently.** Auto capture re-arms only once the picture has actually changed, so a
   motionless phone cannot fire twice at the same bad frame.
 
@@ -401,6 +411,12 @@ The failure to design against is a person who cannot get the app to match and gi
 - **Name what is missing.** "Metformin not matched." "Only 1 of 2 Atorvastatin matched." Never "a
   pill is missing". Counting *matches* is fine, because matching is the reliable operation. Counting
   pills in the photo is not.
+- **Every failure names the one change that would fix it**, in the same breath as the problem. An
+  overcount is followed by "Put one back", an unaccounted-for object by "Take it out", a dark frame
+  by the one thing to change about the light. A message that states only what is wrong leaves the
+  person holding pills and guessing, which is how an app gets abandoned. The single exception is the
+  repeated-failure escalation below, which stops coaching on purpose: advice that has not worked
+  three times running is not worth a fourth airing.
 - **Too many is as wrong as too few.** An overcount is never rounded away.
 - **The background is irrelevant.** The dose screen never instructs the user to find a particular
   surface, use their palm, or space the pills out. Pills may touch, lie face down, or sit on a
@@ -414,7 +430,11 @@ The failure to design against is a person who cannot get the app to match and gi
   face matches.
 - **Lookalikes are named as a group.** Two medicines the matcher cannot separate are checked by
   combined count, and a miss reads "one of Metformin or Lisinopril is missing". The lookalike
-  warning is stated once on the medicine, never at dose time.
+  warning is stated once on the medicine, never at dose time, and it says what it means for the
+  person rather than what it means for the matcher: "This and Lisinopril 10 mg look the same in a
+  photo. At dose time Dosed counts the two together, so it will catch one of them missing, but not
+  one taken in place of the other. Check those two by eye." A limitation stated without the thing
+  to do about it is one nobody can act on.
 - **A real limit is reported as a limit.** A white tablet on a white counter cannot be found. Say
   what is wrong, give the one change that would fix it, and let the override take it. Do not hide
   it and do not loop on it.
@@ -451,7 +471,7 @@ enrolled set, then fill expectations by match and then by elimination, then chec
 directions, then look for anything left over.
 
 With nothing enrolled there is nothing to match against, so the check cannot run and the dose screen
-says so and offers Taken anyway. Reference photos are required for any medicine in a dose
+says so and offers the override. Reference photos are required for any medicine in a dose
 (section 9), so that is a transient state during setup, not a mode to support.
 
 ### Matching mechanics
@@ -509,8 +529,8 @@ since either face may be the one showing.
 
 **Ambiguity stops being a verdict.** The old build treated a best and runner-up within 0.06 as "not
 identified confidently", which produced a retake. Under elimination that is usually harmless: if
-both candidates are medicines this dose expects, the remainder closes either way and the dose is
-Done. Ambiguity only matters when it **straddles the expected / not-expected line**, and only then
+both candidates are medicines this dose expects, the remainder closes either way and the dose
+passes. Ambiguity only matters when it **straddles the expected / not-expected line**, and only then
 does it become something wrong. Do not inherit the old margin as a general gate.
 
 **Then, in order:**
@@ -559,7 +579,7 @@ than two a day, and it keeps photos on the phone for every dose that passes.
 **The rules, and the first one is the one that protects the user:**
 
 1. **It never blocks, and not by being fast.** The local verdict is shown **immediately**, with
-   Taken anyway on it, and the call runs behind it. If an answer comes back and clears the dose,
+   the override on it, and the call runs behind it. If an answer comes back and clears the dose,
    the screen updates and the dose closes; if it refines the message, the message changes. The
    timeout (default 30 s, configurable) only bounds how long the answer may still arrive, and it
    is cancelled the moment the user retakes or overrides. No connectivity means no call at all and
@@ -570,7 +590,7 @@ than two a day, and it keeps photos on the phone for every dose that passes.
 3. **It may clear a failure or correct what the failure says.** "Metformin not matched" becoming
    "that is Metformin, but there are two of them" is a refinement and is allowed. It can never
    *create* a failure, for the simple reason that it is never asked about a dose that passed.
-4. **Override outranks it.** Taken anyway stays on screen throughout, including while a call is in
+4. **Override outranks it.** The override stays on screen throughout, including while a call is in
    flight.
 5. **It can be switched off** in Settings, default on. A feature that reaches the network and
    cannot be turned off is not acceptable, even at the cost of one more setting.
@@ -779,7 +799,10 @@ a finished course stop reminding (section 8).
   the export's own dating lines (expiry, prescribed date, day supply, refills-before) and drops
   finished courses, reporting how many it dropped.
 - **Supplements and over the counter items are asked for** alongside prescriptions. They are in
-  the same handful, so leaving them out makes the pill count wrong at every dose.
+  the same handful, so leaving them out makes the pill count wrong at every dose. So wherever the UI
+  offers to add one it reads **"Add a medicine or supplement"**: "medicine" and "medication" both
+  exclude the vitamins and supplements this app has to count, and a list that quietly excludes them
+  gets the handful wrong.
 - **A bottle label is a way in**, read on device with ML Kit text recognition, through the same
   parser.
 - **Thousands separators and percentages are dosing facts.** `1,000 mg` is a thousand milligrams.
@@ -820,10 +843,15 @@ character.
 Today has a menu of direct links. It replaces the two rows of one-word buttons ("Doses / Meds / Box
 / History / Places") that had to be guessed at.
 
-- **Every medicine is its own entry**, so editing a specific one is a single tap from anywhere,
-  rather than a list to read and a row to find in it.
-- Also in it: import a prescription, dose times, organizer, history, export, home, settings, and
-  **Call <caregiver>** (section 5).
+- **It opens from a hamburger at the top left of Today** and is a screen of its own, not a panel
+  over the day.
+- **Two editing destinations come first**, each with its own screen: **Doses**, which is the dose
+  times and what is in each, and **Medications**, which is the list, every row opening that medicine
+  to be edited. Every medicine as its own menu entry was the earlier design and is dropped: it put
+  six rows of one kind of thing above every other destination, and the menu stopped reading as a
+  menu.
+- Also in it: reference photos, organizer, history, export, home, settings, and
+  **Call <caregiver>** (section 5), the call pinned to the foot of the screen.
 - It is a menu of destinations, not a menu of choices, which is why it does not break principle 4.
 
 ---
@@ -834,6 +862,17 @@ Today has a menu of direct links. It replaces the two rows of one-word buttons (
 - **Separate blocks per time.** A combined "9 AM / 9 PM" list is wrong.
 - **No checkboxes.** A medicine is either in a time block or in Unscheduled.
 - **Add a dose time from that screen**, as many as needed.
+- **Splitting the day is a switch, on by default**: two doses, twelve hours apart. While it is on
+  the times are not editable and each block says so, which is what keeps the simple case to one
+  decision. Turn it off and every time is set by hand; the case to hold is 9 AM and 8 PM, which no
+  even split produces. What the twelve hours are measured from is open (section 20), because
+  section 3 has no first dose to anchor to.
+- **A time that crowds its neighbour is warned about and then allowed.** The warning states the
+  consequence worked out from section 3 rather than objecting in the abstract: "That is 40 minutes
+  after the 9:00 AM dose. The 9:00 AM dose would get a 30 minute window and would close exactly as
+  9:40 AM opens." Then **Use 9:40 AM**, or pick another. The person may always confirm, because a
+  schedule the app refuses to accept is a schedule that gets kept on paper instead. The gap that
+  trips the warning is open (section 20).
 - **No stated frequency means as needed, and as needed is never scheduled.** It appears,
   unscheduled, and is not reminded about. It can still be logged.
 - **Different amounts at different times is normal.** A total daily milligram dose that needs
@@ -917,7 +956,16 @@ Both are a read of the connection the phone already has. No scan, no location fi
   does not count.
 - **No coordinates are read or stored.** Latitude, longitude and the radius existed only to draw a
   circle for the geofence to watch. Keeping someone's address for no purpose would be worse than
-  pointless.
+  pointless. The home screen says as much in those terms: "Dosed reads which Wi-Fi network the
+  phone is on, and uses that alone to tell when you are home. No location data is read or kept."
+- **Home can be changed by hand at any time, to the network the phone is on now.** The home screen
+  asks "Are you travelling?", names the network it can see, and offers **Set this as home**. There
+  is one home at a time, so a new one replaces the old and the screen says which. Today carries the
+  same offer as a row, because away from home is exactly when it is wanted and the menu is two taps
+  further off.
+- **That is not travel mode coming back.** No distance trigger, no calendar, no trip state, no
+  expiry: one network, replaced when the person says so. The cut at the end of this section
+  stands.
 - **No "I'm home" confirmation.** Arrival is treated exactly like an active alarm.
 - **The alarm resumes a configurable offset after rejoining the home network**, default 5 minutes.
 - **A held dose is not silent until they walk in.** It sounds again every 4 hours while still
@@ -1306,7 +1354,7 @@ at the end.
   problems, the repeated-failure escalation, the demoted signature.
 - **Clearing a dose**: the override, the no-camera escape hatch, the no-image dose, writing the
   photo on an override only (section 4).
-- **The caregiver**: name, number, optional email in setup; the four messages and only those; the
+- **The caregiver**: name, number, optional email in setup; the five messages and only those; the
   outbox with retries; the Call button labelled with their name (section 6).
 - **Home**: Wi-Fi identity at the alarm, the callback and the 15 minute check while held, the Wi-Fi
   off prompts, manual "I'm home" (section 10).
@@ -1324,7 +1372,7 @@ consulted on a local failure and cannot be evaluated without one. Nothing else h
 
 **The photo corpus comes before the check.** Real images on the laptop, shot on the phone, with
 ground truth: both faces of each enrolled medicine as references, then dose photos covering a pass,
-two deliberately overlapped pills that should read Done, a pill from the wrong bottle that must be
+two deliberately overlapped pills that should read You Dosed, a pill from the wrong bottle to be
 caught, an overcount, and a white tablet on a white counter. Without it the check gets developed by
 guessing on a phone instead of tested in pure Kotlin, which is how the thresholds ended up
 unvalidated last time.
@@ -1332,7 +1380,7 @@ unvalidated last time.
 **Prove on the phone.** None of the following was ever verified on the old build, which is how it
 drifted: the dose check end to end, a dose cleared by hand, a dose cleared with the camera
 permission revoked, each caregiver message arriving, an inhaler-only dose clearing with no camera,
-two deliberately overlapped pills reading as Done, a pill from the wrong bottle being caught,
+two deliberately overlapped pills reading as You Dosed, a pill from the wrong bottle being caught,
 alarms firing in Doze, the missed cutoff, the Wi-Fi off notification while a dose is held, and the
 organizer check against a real pill box. A green build and a passing test suite are not any of
 these.
@@ -1412,6 +1460,13 @@ Everything else in this document is decided. These are not.
 6. **An unsigned release build.** The release build is unsigned and there is no keystore. With the
    self updater cut this matters less, but a real release still needs one, created once and kept out
    of the repository (`*.jks` and `*.keystore` are gitignored).
+7. **What the automatic split anchors to.** Two doses twelve hours apart needs one hour to measure
+   from, and section 3 says no dose time is special and there is no first-dose-time setting.
+   Proposed: take it from the import's directions wherever they state a time, and fall back to
+   9 AM. Section 8.
+8. **The gap below which a custom dose time is warned about.** Proposed: under an hour, which is
+   where the windows begin to touch and where the minimum live window starts to bind. Section 8,
+   and the arithmetic is section 3.
 
 ### Closed, do not reopen
 
