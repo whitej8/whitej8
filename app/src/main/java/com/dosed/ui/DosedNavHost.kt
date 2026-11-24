@@ -14,7 +14,7 @@ import com.dosed.ui.screens.HomePlaceScreen
 import com.dosed.ui.screens.ImportScreen
 import com.dosed.ui.screens.MedicineScreen
 import com.dosed.ui.screens.OrganizerScreen
-import com.dosed.ui.screens.ReferencePhotosScreen
+import com.dosed.ui.screens.ReferenceWizardScreen
 import com.dosed.ui.screens.SettingsScreen
 import com.dosed.ui.screens.SetupScreen
 import com.dosed.ui.screens.TodayScreen
@@ -44,7 +44,7 @@ fun DosedNavHost() {
             )
         }
         composable(Destinations.DOSE_TIMES) { DosesScreen(onBack = back) }
-        composable(Destinations.REFERENCE_PHOTOS) { ReferencePhotosScreen(onBack = back) }
+        composable(Destinations.REFERENCE_PHOTOS) { ReferenceWizardScreen(onBack = back) }
         composable(Destinations.ORGANIZER) { OrganizerScreen(onBack = back) }
         composable(Destinations.HISTORY) { HistoryScreen(onBack = back) }
         composable(Destinations.EXPORT) { ExportScreen(onBack = back) }

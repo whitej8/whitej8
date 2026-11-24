@@ -22,9 +22,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +77,7 @@ fun DosesScreen(onBack: () -> Unit) {
         viewModel(factory = appViewModelFactory(app) { DosesViewModel(it) })
     val schedule by model.schedule.collectAsState()
     val timeEdit by model.timeEdit.collectAsState()
+    val adding by model.adding.collectAsState()
 
     // Where each group of each dose time is on the screen, so a drag knows what it was dropped
     // on. Recorded on every layout, so it stays right while the screen scrolls. Deliberately not
@@ -115,7 +119,13 @@ fun DosesScreen(onBack: () -> Unit) {
                 )
             }
 
-            TextButton(onClick = { model.editTime(null, 9 * 60) }) { Text("Add a dose time") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { model.editTime(null, 9 * 60) }) { Text("Add a dose time") }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = model::startAdding) {
+                    Text("Add a medicine or supplement")
+                }
+            }
 
             UnscheduledBlock(
                 medicines = schedule.unscheduled,
@@ -151,6 +161,16 @@ fun DosesScreen(onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    adding?.let { entry ->
+        AddMedicineDialog(
+            entry = entry,
+            slots = schedule.slots,
+            onEdit = model::editAdding,
+            onConfirm = model::confirmAdding,
+            onCancel = model::cancelAdding,
+        )
     }
 
     timeEdit?.let { edit ->
@@ -195,21 +215,9 @@ private fun SlotBlock(
                 }
             }
 
-            GroupTarget(
-                label = "Needs an image",
-                target = DosesViewModel.Target.Group(slot.id, requiresImage = true),
-                items = slot.needsImage,
-                targets = targets,
-                draggingItemId = draggingItemId,
-                onCount = onCount,
-                onPickUp = onPickUp,
-                onDragTo = onDragTo,
-                onDrop = onDrop,
-            )
-            GroupTarget(
-                label = "No image",
-                target = DosesViewModel.Target.Group(slot.id, requiresImage = false),
-                items = slot.noImage,
+            SlotContents(
+                target = DosesViewModel.Target.Slot(slot.id),
+                items = slot.items,
                 targets = targets,
                 draggingItemId = draggingItemId,
                 onCount = onCount,
@@ -222,9 +230,8 @@ private fun SlotBlock(
 }
 
 @Composable
-private fun GroupTarget(
-    label: String,
-    target: DosesViewModel.Target.Group,
+private fun SlotContents(
+    target: DosesViewModel.Target.Slot,
     items: List<ScheduledItem>,
     targets: MutableMap<DosesViewModel.Target, Rect>,
     draggingItemId: Long?,
@@ -239,14 +246,9 @@ private fun GroupTarget(
             .onGloballyPositioned { targets[target] = it.boundsInRoot() }
             .padding(top = 8.dp),
     ) {
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (items.isEmpty()) {
             Text(
-                text = "Drop one here",
+                text = "Nothing in this dose yet",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.heightIn(min = 36.dp).padding(top = 8.dp),
@@ -435,6 +437,69 @@ private fun TimeDialog(
                     },
                 )
             }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
+}
+
+/**
+ * A medicine or supplement typed in here, and put straight into a dose time.
+ *
+ * Supplements and over the counter items are in the same handful as the prescriptions, so leaving
+ * them out would make the pill count wrong at every dose. That is why this says "medicine or
+ * supplement": neither "medicine" nor "medication" covers a vitamin (SPEC.md section 7).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddMedicineDialog(
+    entry: DosesViewModel.AddMedicine,
+    slots: List<ScheduledSlot>,
+    onEdit: ((DosesViewModel.AddMedicine) -> DosesViewModel.AddMedicine) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Add a medicine or supplement") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = entry.name,
+                    onValueChange = { name -> onEdit { it.copy(name = name) } },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = entry.strength,
+                    onValueChange = { strength -> onEdit { it.copy(strength = strength) } },
+                    label = { Text("Strength, if it has one") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "WHEN IT IS TAKEN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    slots.forEach { slot ->
+                        FilterChip(
+                            selected = entry.slotId == slot.id,
+                            onClick = { onEdit { it.copy(slotId = slot.id) } },
+                            label = { Text(slot.label) },
+                        )
+                    }
+                    FilterChip(
+                        selected = entry.slotId == null,
+                        onClick = { onEdit { it.copy(slotId = null) } },
+                        label = { Text("When needed") },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, enabled = entry.canSave) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )

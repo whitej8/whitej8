@@ -6,6 +6,7 @@ import com.dosed.data.db.entities.DoseSlotItemEntity
 import com.dosed.data.db.entities.MedicationEntity
 import com.dosed.domain.DoseTimeFormat
 import com.dosed.domain.ImportPlan
+import com.dosed.domain.MedicationForm
 import com.dosed.domain.PrescriptionParser
 import kotlinx.coroutines.flow.Flow
 
@@ -37,6 +38,22 @@ class MedicineRepository(private val database: DosedDatabase) {
             }
         }
     }
+
+    /**
+     * One typed in by hand: a medicine, a supplement, or anything else taken in the same handful.
+     * Leaving supplements out would make the pill count wrong at every dose (SPEC.md section 7).
+     */
+    suspend fun add(name: String, strength: String): Long = database.medicines().insert(
+        MedicationEntity(
+            name = name.trim(),
+            strength = strength.trim(),
+            form = MedicationForm.UNKNOWN,
+            // Unknown form lands in needs-an-image, because asking for the photo is the safer
+            // error and it is one drag to change.
+            requiresImage = MedicationForm.UNKNOWN.defaultRequiresImage,
+            sourceLine = "Added by hand",
+        ),
+    )
 
     /** The dose time at that minute, made if it is not there yet. */
     suspend fun slotAt(minuteOfDay: Int): Long {

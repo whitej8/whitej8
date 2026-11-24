@@ -33,14 +33,6 @@ fun SetupScreen(onBack: () -> Unit) = Placeholder(
 )
 
 @Composable
-fun ReferencePhotosScreen(onBack: () -> Unit) = Placeholder(
-    title = "Reference photos",
-    awaiting = "Both faces of every medicine in a dose, walked through one at a time. SPEC.md " +
-        "section 9.",
-    onBack = onBack,
-)
-
-@Composable
 fun MedicineScreen(medicationId: Long, onBack: () -> Unit) = Placeholder(
     title = "Medicine",
     awaiting = "Medicine $medicationId: name, strength, which doses it is in, its reference " +

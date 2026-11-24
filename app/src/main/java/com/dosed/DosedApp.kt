@@ -3,6 +3,7 @@ package com.dosed
 import android.app.Application
 import android.content.Context
 import com.dosed.data.MedicineRepository
+import com.dosed.data.PhotoStore
 import com.dosed.data.ScheduleRepository
 import com.dosed.data.db.DosedDatabase
 import com.dosed.data.settings.SettingsStore
@@ -27,6 +28,8 @@ class DosedApp : Application() {
     val medicines: MedicineRepository by lazy { MedicineRepository(database) }
 
     val schedule: ScheduleRepository by lazy { ScheduleRepository(database) }
+
+    val photos: PhotoStore by lazy { PhotoStore(this) }
 
     companion object {
         /** From a receiver, a service or a worker, where there is no activity to ask. */

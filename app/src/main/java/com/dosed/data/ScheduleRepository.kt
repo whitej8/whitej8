@@ -28,6 +28,14 @@ data class ScheduledSlot(
     val needsImage: List<ScheduledItem>,
     val noImage: List<ScheduledItem>,
 ) {
+    /**
+     * Everything in the dose time, in one list. The split into the two groups is still what the
+     * check runs against, but it is not something the user sorts by hand: it follows from whether
+     * a medicine has reference photos, which the walkthrough asks for where it makes sense
+     * (SPEC.md sections 5 and 9).
+     */
+    val items: List<ScheduledItem> get() = (needsImage + noImage).sortedBy { it.name }
+
     val isEmpty: Boolean get() = needsImage.isEmpty() && noImage.isEmpty()
 }
 
@@ -93,7 +101,18 @@ class ScheduleRepository(private val database: DosedDatabase) {
 
     /** Drag between dose times. */
     suspend fun moveToSlot(itemId: Long, toSlotId: Long) {
-        database.schedule().moveItem(itemId, toSlotId)
+        val item = database.schedule().itemById(itemId) ?: return
+        if (item.slotId == toSlotId) return
+        val alreadyThere = database.schedule().itemList(toSlotId)
+            .firstOrNull { it.medicationId == item.medicationId }
+        if (alreadyThere == null) {
+            database.schedule().moveItem(itemId, toSlotId)
+        } else {
+            // It is in that dose time already, and one dose time holds a medicine once. So it
+            // leaves the one it was dragged out of and keeps the count it already had there,
+            // rather than the move failing on the unique index and the drag doing nothing.
+            database.schedule().deleteItem(item)
+        }
     }
 
     /**

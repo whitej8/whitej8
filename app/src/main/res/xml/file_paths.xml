@@ -6,4 +6,6 @@
       photos and an override's dose photo.
     -->
     <cache-path name="shared" path="shared/" />
+    <!-- Reference photographs, written straight into their final place by the system camera. -->
+    <files-path name="references" path="references/" />
 </paths>

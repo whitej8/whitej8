@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 class DosesViewModel(app: DosedApp) : ViewModel() {
 
     private val repository = app.schedule
+    private val medicines = app.medicines
 
     val schedule: StateFlow<ScheduleView> = repository.schedule()
         .stateIn(
@@ -30,8 +31,8 @@ class DosesViewModel(app: DosedApp) : ViewModel() {
 
     /** Where a dragged medicine can be dropped. */
     sealed interface Target {
-        /** A dose time, and which of its two groups. */
-        data class Group(val slotId: Long, val requiresImage: Boolean) : Target
+        /** A dose time. */
+        data class Slot(val slotId: Long) : Target
 
         /** Out of every dose time: not reminded about, still loggable. */
         data object Unscheduled : Target
@@ -82,38 +83,58 @@ class DosesViewModel(app: DosedApp) : ViewModel() {
     fun drop(item: ScheduledItem, onto: Target) {
         viewModelScope.launch {
             when (onto) {
-                is Target.Group -> {
-                    val slot = schedule.value.slots.firstOrNull { slotHolds(it.id, item.itemId) }
-                    if (slot?.id != onto.slotId) repository.moveToSlot(item.itemId, onto.slotId)
-                    if (item.requiresImage != onto.requiresImage) {
-                        repository.setRequiresImage(item.medicineId, onto.requiresImage)
-                    }
-                }
-
+                is Target.Slot -> repository.moveToSlot(item.itemId, onto.slotId)
                 Target.Unscheduled -> repository.unschedule(item.itemId)
             }
         }
     }
 
     fun drop(medicine: UnscheduledMedicine, onto: Target) {
-        if (onto !is Target.Group) return
-        viewModelScope.launch {
-            repository.schedule(medicine.medicineId, onto.slotId)
-            if (medicine.requiresImage != onto.requiresImage) {
-                repository.setRequiresImage(medicine.medicineId, onto.requiresImage)
-            }
-        }
+        if (onto !is Target.Slot) return
+        viewModelScope.launch { repository.schedule(medicine.medicineId, onto.slotId) }
     }
 
     fun changeCount(item: ScheduledItem, by: Int) {
         viewModelScope.launch { repository.setCount(item.itemId, item.count + by) }
     }
 
+    /** A medicine or supplement typed in here, and put straight into a dose time. */
+    data class AddMedicine(
+        val name: String = "",
+        val strength: String = "",
+        /** Null means it arrives unscheduled, to be dragged in later. */
+        val slotId: Long? = null,
+    ) {
+        val canSave: Boolean get() = name.isNotBlank()
+    }
+
+    private val _adding = MutableStateFlow<AddMedicine?>(null)
+    val adding: StateFlow<AddMedicine?> = _adding.asStateFlow()
+
+    fun startAdding() {
+        _adding.value = AddMedicine(slotId = schedule.value.slots.firstOrNull()?.id)
+    }
+
+    fun editAdding(change: (AddMedicine) -> AddMedicine) {
+        _adding.value = _adding.value?.let(change)
+    }
+
+    fun cancelAdding() {
+        _adding.value = null
+    }
+
+    fun confirmAdding() {
+        val entry = _adding.value ?: return
+        if (!entry.canSave) return
+        _adding.value = null
+        viewModelScope.launch {
+            val id = medicines.add(entry.name, entry.strength)
+            entry.slotId?.let { repository.schedule(id, it) }
+        }
+    }
+
     fun removeSlot(slotId: Long) {
         viewModelScope.launch { repository.removeSlot(slotId) }
     }
 
-    private fun slotHolds(slotId: Long, itemId: Long): Boolean =
-        schedule.value.slots.first { it.id == slotId }
-            .let { slot -> (slot.needsImage + slot.noImage).any { it.itemId == itemId } }
 }
