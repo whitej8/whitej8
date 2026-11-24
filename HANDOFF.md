@@ -1,3 +1,6 @@
+> **Superseded by [SPEC.md](SPEC.md), 20 Nov 2026.** Kept for history only. Where this
+> file disagrees with SPEC.md, SPEC.md wins. Do not take behaviour from here.
+
 # Handoff
 
 Written for a Claude Code session starting fresh on this repository, on the laptop. Read

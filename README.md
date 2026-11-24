@@ -1,3 +1,6 @@
+> **Superseded by [SPEC.md](SPEC.md), 20 Nov 2026.** Kept for history only. Where this
+> file disagrees with SPEC.md, SPEC.md wins. Do not take behaviour from here.
+
 # Pill Check
 
 One Android app on their phone. Before a dose alarm can clear, they photograph that dose's

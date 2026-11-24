@@ -1,3 +1,6 @@
+> **Superseded by [SPEC.md](SPEC.md), 20 Nov 2026.** Kept for history only. Where this
+> file disagrees with SPEC.md, SPEC.md wins. Do not take behaviour from here.
+
 # Dosed — modifications to the original spec
 
 Hand this to a new session alongside the original handoff document and the flow sheets.
