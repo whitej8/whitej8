@@ -104,7 +104,7 @@ Not phases. The only ordering that matters is the dependencies noted at the end.
 | # | Work | SPEC.md | Done when |
 | --- | --- | --- | --- |
 | 1 | Scaffold: project, dependency graph, navigation, Room v1, per-ABI split, tag on icon and label | 15, 19 | Installs and launches on the phone |
-| 2 | Import: parser carried over, PDF text extraction, bottle-label OCR, review screen | 7 | The real MyChart export imports correctly, and a parse error is visible against the source line |
+| 2 | Import: parser carried over, PDF text extraction, bottle-label OCR, review screen | 7 | The real MyChart export imports correctly, a parse error is visible against the source line, and the six gaps below are covered |
 | 3 | Medicines and schedule: medicine detail, all dose times on one screen, drag between times and between the two contents groups, as-needed, lapsed courses | 7, 8 | A medicine moves between dose times and between groups by drag |
 | 4 | Reference photos: walkthrough, per-form wording, both faces, retake-replaces | 9 | Every medicine in a dose has its faces, taken in one pass |
 | 5 | Alarms: dose timeline, ongoing notification and its actions, Doze survival, reschedule on boot and clock change, missed cutoff | 3 | Alarms fire in Doze and the cutoff closes a dose |
@@ -119,6 +119,33 @@ Not phases. The only ordering that matters is the dependencies noted at the end.
 | 14 | Stock: total and box, decrement at the dose, reorder on bottle stock | 12 | The worked example fires: 30 on hand, 10 to the box, reorder at 20 |
 | 15 | Organizer check | 11 | One real box read correctly, one wrong one caught |
 | 16 | Setup wizard tying it together | 14 | Walked end to end, rotating at every step |
+
+### Import: tests the spec requires and the suite does not have
+
+Reviewed 24 Nov against 39 passing tests in `PrescriptionParserTest`, `MedicationListSectionTest`
+and `ImportPlanTest`. The implementation handles all six of these correctly. **None of them is
+tested**, and each one is a rule that regresses silently. Ranked by what a regression costs.
+
+1. **The two expiry rules are different rules, and the difference is the whole point.** Dropping a
+   line at import may use supply arithmetic plus a grace period. Deciding `endsOn`, which is what
+   stops a reminder, may use **only** a stated expiry or refills-lapse date. SPEC.md section 8 says
+   why: a chronic medicine dispensed 30 days at a time and quietly renewed looks identical to a
+   finished course, and switching off a live reminder is a missed dose. Pin both, and pin that they
+   are not the same predicate. Someone will eventually try to simplify them into one.
+2. **The source line is kept character for character.** The review screen's only job is catching a
+   parse error, and it does that by showing the row against the line it came from (SPEC.md section
+   7). If the line is normalised, trimmed or reflowed on the way through, that screen has nothing
+   to compare against and its purpose quietly disappears.
+3. **Two strengths of the same drug are two medicines**, not a duplicate. Real med lists carry
+   lamotrigine 150 mg and 100 mg as separate entries. The dedupe key is name plus strength, which
+   is correct, but the only test for it uses an identical name *and* strength, so a change to
+   deduping on name alone would pass the suite and silently merge a real prescription.
+4. **`1,000 mg` is a thousand milligrams.** It was read as 1.000 mg once already. A named,
+   fixed bug with no regression test is a bug waiting to come back.
+5. **A `2 %` solution has a strength.** Also previously dropped, as not-a-medicine.
+6. **Prescriber and directions are kept verbatim**, along with the written date, day supply,
+   refills and valid-until. They are what a medicine's detail screen reads out, and nothing
+   currently proves they survive the parse.
 
 **Dependencies.**
 
