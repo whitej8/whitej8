@@ -1,6 +1,6 @@
 # Dosed, build specification
 
-Version 2.1, 23 Nov 2026. Single source of truth.
+Version 2.2, 23 Nov 2026. Single source of truth.
 
 ## 0. What this replaces
 
@@ -699,11 +699,23 @@ dose, section 5; that is a separate path and it never carries a caregiver's deta
 
 | Event | Message | Image |
 | --- | --- | --- |
-| Dose cleared by hand (override) | "9:00 PM cleared without a passing check", then what the check said: "Metformin not matched", or "Something here is not one of your medicines" | Yes |
-| Dose cleared by hand, no capture possible | "9:00 PM cleared, no photo, camera unavailable." | No |
-| Dose missed at the cutoff | "9:00 AM dose missed." | No |
-| Still not taken and still away | "9:00 AM dose not taken, 8 hours, still out." | No |
-| A medicine needs reordering | "Metformin, 18 left in the bottle." | No |
+| Dose cleared by hand (override) | "Alex: 9:00 PM dose cleared without a passing check", then what the check said: "Metformin not matched", or "Something here is not one of your medicines" | Yes |
+| Dose cleared by hand, no capture possible | "Alex: 9:00 PM dose cleared, no photo, camera unavailable." | No |
+| Dose missed at the cutoff | "Alex: 9:00 AM dose missed." | No |
+| Still not taken and still away | "Alex: 9:00 AM dose not taken, 8 hours, still out." | No |
+| A medicine needs reordering | "Alex: Metformin, 18 left in the bottle." | No |
+
+**Every message says who it is about, in its first words.** A caregiver may be looking after more
+than one person, and "9:00 AM dose missed" tells them a dose was missed without telling them whose.
+So the name leads the body of every message, and where the channel carries a subject it reads
+**"Dosed: Alex"** (MMS has a subject field; a plain text has none, which is why the name cannot live
+only there). A message is read on a lock screen among other notifications, so the name has to be in
+the part that shows without opening anything.
+
+**The name is the person's own, asked once**, in setup beside the caregiver (section 14, step 6) and
+editable in Settings. It is the only thing the app needs their name for. It goes to the caregiver's
+phone and nowhere else: the second opinion (section 5) sends the photo, the expectation and the
+verdict, and no name, and nothing about any of this reaches a network otherwise.
 
 **The caregiver gets the problem, not the correction.** The sentence that tells the person at the
 camera what to change ("Put one back") belongs to them and stops there: sending a correction to
@@ -733,7 +745,8 @@ watcher, an SMS list and a recipient, and that drift is a small example of what 
 them. One role, one word, in the UI and in the code.
 
 A caregiver is three fields, **configured in the setup wizard** (section 14, step 6) and editable
-afterwards in Settings:
+afterwards in Settings. The fourth field on that step is not the caregiver's: it is the name the
+messages are about, above.
 
 | Field | Required | Why |
 | --- | --- | --- |
@@ -1158,6 +1171,7 @@ so that the app is correct without anyone opening this screen.
 | Alarm sound | device alarm default | any alarm sound | Silent is not offered. Changing it rebuilds the notification channel under a new id, because Android ignores a sound change on an existing channel |
 | Full screen alarm | on | on/off | Needs `USE_FULL_SCREEN_INTENT`, granted in system settings on a sideload |
 | Caregiver | empty | one, the model holds a list | Name, mobile number, optional email. Dose problems always on, reorder warnings default on |
+| Name on messages | empty | any | The person's own name. Leads the body of every caregiver message and is the MMS subject, because a caregiver may have more than one patient. Section 6 |
 | Organizer grid | 7 by 1 | rows by columns | |
 
 **There is no first-dose-time setting.** It used to anchor a proposed schedule, which made one
@@ -1190,7 +1204,9 @@ another screen and expecting them back. That round trip is what made rotation re
 3. Supplements and over the counter items.
 4. Dose times, with drag to reschedule.
 5. Reference photos, walked through one medicine at a time.
-6. **Caregiver**: name, mobile number, and an optional email. Everything about who gets told is
+6. **Caregiver**: name, mobile number, and an optional email, plus the name to put on the
+   messages, which is the person's own and is asked here because this is the only step that needs
+   it (section 6). Everything about who gets told is
    configured here, and nowhere else during setup. It is editable afterwards in Settings, and the
    data model holds a list even though setup asks for one, so adding a second later is not a
    schema change.
