@@ -7,7 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dosed.ui.screens.DoseScreen
-import com.dosed.ui.screens.DoseTimesScreen
+import com.dosed.ui.screens.DosesScreen
 import com.dosed.ui.screens.ExportScreen
 import com.dosed.ui.screens.HistoryScreen
 import com.dosed.ui.screens.HomePlaceScreen
@@ -31,8 +31,19 @@ fun DosedNavHost() {
         }
 
         composable(Destinations.SETUP) { SetupScreen(onBack = back) }
-        composable(Destinations.IMPORT) { ImportScreen(onBack = back, onDone = back) }
-        composable(Destinations.DOSE_TIMES) { DoseTimesScreen(onBack = back) }
+        // The import lands on the dose editor rather than back on Today: what it proposed is a
+        // proposal, and the times and the groups are set there before anything is reminded about.
+        composable(Destinations.IMPORT) {
+            ImportScreen(
+                onBack = back,
+                onDone = {
+                    navController.navigate(Destinations.DOSE_TIMES) {
+                        popUpTo(Destinations.IMPORT) { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable(Destinations.DOSE_TIMES) { DosesScreen(onBack = back) }
         composable(Destinations.REFERENCE_PHOTOS) { ReferencePhotosScreen(onBack = back) }
         composable(Destinations.ORGANIZER) { OrganizerScreen(onBack = back) }
         composable(Destinations.HISTORY) { HistoryScreen(onBack = back) }

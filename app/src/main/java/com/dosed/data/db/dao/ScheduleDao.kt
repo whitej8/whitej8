@@ -41,11 +41,18 @@ interface ScheduleDao {
     @Query("SELECT * FROM dose_slot_items")
     fun allItems(): Flow<List<DoseSlotItemEntity>>
 
+    @Query("SELECT * FROM dose_slot_items WHERE id = :itemId")
+    suspend fun itemById(itemId: Long): DoseSlotItemEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putItem(item: DoseSlotItemEntity): Long
 
     @Delete
     suspend fun deleteItem(item: DoseSlotItemEntity)
+
+    /** Different amounts at different times is normal, so this is per item, never per medicine. */
+    @Query("UPDATE dose_slot_items SET count = :count WHERE id = :itemId")
+    suspend fun setCount(itemId: Long, count: Int)
 
     /** Drag a medicine from one dose time to another (SPEC.md section 8). */
     @Query("UPDATE dose_slot_items SET slotId = :toSlotId WHERE id = :itemId")

@@ -33,14 +33,6 @@ fun SetupScreen(onBack: () -> Unit) = Placeholder(
 )
 
 @Composable
-fun DoseTimesScreen(onBack: () -> Unit) = Placeholder(
-    title = "Dose times",
-    awaiting = "All dose times on one screen, with drag between times and between the two " +
-        "contents groups. SPEC.md section 8.",
-    onBack = onBack,
-)
-
-@Composable
 fun ReferencePhotosScreen(onBack: () -> Unit) = Placeholder(
     title = "Reference photos",
     awaiting = "Both faces of every medicine in a dose, walked through one at a time. SPEC.md " +
