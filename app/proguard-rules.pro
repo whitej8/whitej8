@@ -2,14 +2,11 @@
 -keep class com.google.mediapipe.** { *; }
 -keep class com.google.mediapipe.framework.** { *; }
 
-# ML Kit barcode model descriptors.
+# ML Kit model descriptors.
 -keep class com.google.mlkit.** { *; }
 
-# Room generated implementations are referenced by name.
--keep class com.pillcheck.data.local.** { *; }
-
-# Firestore maps documents onto these by field name.
--keepclassmembers class com.pillcheck.data.remote.** { *; }
+# Room's generated implementations are looked up by name from the abstract class.
+-keep class com.dosed.data.db.** { *; }
 
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**

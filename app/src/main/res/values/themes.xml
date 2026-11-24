@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PillCheck" parent="android:Theme.Material.Light.NoActionBar">
+    <!--
+      The window shell only. Everything inside is Compose and Material 3; see ui/theme/Theme.kt.
+
+      The window background is the icon's indigo so the starting window is cream on indigo, the
+      way the icon is drawn. The previous build rendered its splash indigo on white, which is the
+      icon inverted (SPEC.md section 14). Check it on the device, not in the preview.
+    -->
+    <style name="Theme.Dosed" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

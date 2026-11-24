@@ -14,5 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PillCheck"
+// The folder is still called pillcheck; the app is Dosed. See BUILD.md, "The repo".
+rootProject.name = "Dosed"
 include(":app")

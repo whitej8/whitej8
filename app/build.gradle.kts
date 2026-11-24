@@ -8,53 +8,41 @@ plugins {
 }
 
 /**
- * The release-candidate tag.
+ * The build-candidate tag. SPEC.md section 19.
  *
- * **A candidate is a build that went onto a device.** Bump this only once the current one has
- * actually been installed and tried -- not for every compile. A build that never left the
- * machine was never a candidate for anything, and burning numbers on those makes the tag
- * meaningless, which defeats the point of stamping it on the icon.
+ * **A candidate is a build that went onto the phone.** Only a build that actually reaches the
+ * device gets a number, a number is never reused, and this never moves backwards: a lower
+ * `versionCode` cannot be installed over a higher one, and the only way past that refusal is an
+ * uninstall, which deletes the medicines and every reference photograph.
  *
- * It drives the version code, the version name, the launcher label, and -- after running
- * `python3 tools/make_launcher_icons.py rc003` -- the badge on the icon. Pill Check is
- * sideloaded, so the icon and the label are the only places it is visible on the phone.
+ * It drives `versionCode` (its digits, so `bc001` is 1), the version name suffix, the launcher
+ * label, and, after `python tools/make_launcher_icons.py bcNNN`, the badge on the icon. Dosed is
+ * sideloaded, so the icon and the label are the only places the build is visible on the phone.
  */
-val releaseCandidate = "rc012"
+val buildCandidate = "bc001"
 
 android {
-    namespace = "com.pillcheck"
+    namespace = "com.dosed"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pillcheck"
+        applicationId = "com.dosed"
         minSdk = 29
         targetSdk = 35
-        // Derived from the tag, so each candidate is a distinct version to Android rather than
-        // every build being version 1. The updater compares version codes, so without this it
-        // could never offer an update, and `adb install -r` of an older candidate would look
-        // like a reinstall rather than the downgrade it is.
-        versionCode = releaseCandidate.filter(Char::isDigit).toInt()
+        versionCode = buildCandidate.filter(Char::isDigit).toInt()
         versionName = "0.1.0"
-        versionNameSuffix = "-$releaseCandidate"
+        versionNameSuffix = "-$buildCandidate"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Shown under the icon in the launcher, and in Settings.
-        resValue("string", "app_label", "Dosed $releaseCandidate")
-        resValue("string", "rc_tag", releaseCandidate)
-
-        // Where the in-app updater looks for a release manifest. Overridable in Settings; see
-        // update/UpdateChecker.kt for the JSON shape.
-        buildConfigField(
-            "String",
-            "DEFAULT_UPDATE_MANIFEST_URL",
-            "\"https://example.invalid/pillcheck/latest.json\"",
-        )
+        resValue("string", "app_label", "Dosed $buildCandidate")
+        resValue("string", "build_tag", buildCandidate)
     }
 
     // MediaPipe ships ~42 MB of native libraries across four CPU architectures, and a sideloaded
-    // APK only ever has to run on the phones in front of you. Splitting per ABI gives an
-    // arm64 APK for the phone (every Android phone sold for years, the Moto G 2026 included)
-    // and an x86_64 one for the emulator, instead of one download carrying all four.
+    // APK only ever has to run on the phones in front of you. Splitting per ABI gives an arm64
+    // APK for the phone (the Moto G 2026 included) and an x86_64 one for the emulator, instead of
+    // one download carrying all four.
     splits {
         abi {
             isEnable = true
@@ -95,6 +83,8 @@ android {
 }
 
 ksp {
+    // The exported schema is what a later migration gets written against. Room is at version 1
+    // and stays there until a change needs a real migration; never a destructive fallback.
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
@@ -105,7 +95,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play.services)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -128,15 +117,15 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
 
+    // Runs the TFLite pill embedder. SPEC.md section 5, Models.
     implementation(libs.mediapipe.tasks.vision)
-    implementation(libs.play.services.location)
-    implementation(libs.androidx.biometric)
-    // biometric 1.1.0 drags in fragment 1.2.5, whose legacy startActivityForResult rejects the
-    // request codes ActivityResultRegistry now generates: "Can only use lower 16 bits for
-    // requestCode". That crashed every permission prompt and the file picker. Pinned forward.
-    implementation(libs.androidx.fragment.ktx)
+    // Prescription import: the PDF export, and a bottle label read on device.
     implementation(libs.pdfbox.android)
     implementation(libs.mlkit.text.recognition)
+
+    // Deliberately absent, each for a reason in SPEC.md section 16 or 17: Play Services location
+    // (there is no geofence), androidx.biometric and androidx.fragment (no app lock), Firebase
+    // (no cloud), OpenCV (about 400 lines of Kotlin instead of a native library).
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -145,16 +134,16 @@ dependencies {
 }
 
 /**
- * Build and push to the phone in one command, with no APK to download and move by hand:
+ * Build and push to the phone in one command, with no APK to move by hand:
  *
  *     ./gradlew installOnPhone -Pdevice=192.168.0.104:35307
  *
- * The device can also come from ANDROID_SERIAL, or be left out entirely when exactly one is
- * attached. A host:port is connected first, so a phone on wireless debugging needs no separate
- * `adb connect` -- though it does need to have been paired once already.
+ * The device can also come from ANDROID_SERIAL, or be left out when exactly one is attached. A
+ * host:port is connected first, so a phone on wireless debugging needs no separate `adb connect`,
+ * though it does need to have been paired once already.
  *
  * This exists because `installDebug` picks its own device, and a phone on wireless debugging
- * usually shows up twice (once over IP, once over mDNS), which makes that ambiguous.
+ * shows up twice (once over IP, once over mDNS), which makes that ambiguous.
  */
 tasks.register("installOnPhone") {
     group = "install"
