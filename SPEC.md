@@ -699,11 +699,15 @@ dose, section 5; that is a separate path and it never carries a caregiver's deta
 
 | Event | Message | Image |
 | --- | --- | --- |
-| Dose cleared by hand (override) | "9:00 PM cleared without a passing check", then the check's own words verbatim: "Metformin not matched", or "Something extra" | Yes |
+| Dose cleared by hand (override) | "9:00 PM cleared without a passing check", then what the check said: "Metformin not matched", or "Something here is not one of your medicines" | Yes |
 | Dose cleared by hand, no capture possible | "9:00 PM cleared, no photo, camera unavailable." | No |
 | Dose missed at the cutoff | "9:00 AM dose missed." | No |
 | Still not taken and still away | "9:00 AM dose not taken, 8 hours, still out." | No |
 | A medicine needs reordering | "Metformin, 18 left in the bottle." | No |
+
+**The caregiver gets the problem, not the correction.** The sentence that tells the person at the
+camera what to change ("Put one back") belongs to them and stops there: sending a correction to
+someone in another house is an instruction to a person who cannot act on it.
 
 The reorder message is in because ordering a refill is exactly the kind of correction the
 caregiver exists to make. It is configurable per caregiver and on by default.
