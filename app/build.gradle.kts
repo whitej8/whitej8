@@ -19,7 +19,7 @@ plugins {
  * label, and, after `python tools/make_launcher_icons.py bcNNN`, the badge on the icon. Dosed is
  * sideloaded, so the icon and the label are the only places the build is visible on the phone.
  */
-val buildCandidate = "bc003"
+val buildCandidate = "bc004"
 
 android {
     namespace = "com.dosed"

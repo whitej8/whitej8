@@ -112,7 +112,6 @@ fun DosesScreen(onBack: () -> Unit) {
                     draggingItemId = (drag?.payload as? Payload.Scheduled)?.item?.itemId,
                     onEditTime = { model.editTime(slot.id, slot.minuteOfDay) },
                     onRemove = { model.removeSlot(slot.id) },
-                    onCount = { item, by -> model.changeCount(item, by) },
                     onPickUp = { item, start -> drag = Drag(Payload.Scheduled(item), start) },
                     onDragTo = { position -> drag = drag?.copy(position = position) },
                     onDrop = ::dropAt,
@@ -190,7 +189,6 @@ private fun SlotBlock(
     draggingItemId: Long?,
     onEditTime: () -> Unit,
     onRemove: () -> Unit,
-    onCount: (ScheduledItem, Int) -> Unit,
     onPickUp: (ScheduledItem, Offset) -> Unit,
     onDragTo: (Offset) -> Unit,
     onDrop: (Offset) -> Unit,
@@ -220,7 +218,6 @@ private fun SlotBlock(
                 items = slot.items,
                 targets = targets,
                 draggingItemId = draggingItemId,
-                onCount = onCount,
                 onPickUp = onPickUp,
                 onDragTo = onDragTo,
                 onDrop = onDrop,
@@ -235,7 +232,6 @@ private fun SlotContents(
     items: List<ScheduledItem>,
     targets: MutableMap<DosesViewModel.Target, Rect>,
     draggingItemId: Long?,
-    onCount: (ScheduledItem, Int) -> Unit,
     onPickUp: (ScheduledItem, Offset) -> Unit,
     onDragTo: (Offset) -> Unit,
     onDrop: (Offset) -> Unit,
@@ -264,21 +260,12 @@ private fun SlotContents(
                 onDragTo = onDragTo,
                 onDrop = onDrop,
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onCount(item, -1) },
-                            modifier = Modifier.size(36.dp),
-                        ) { Text("−", style = MaterialTheme.typography.titleMedium) }
-                        Text(
-                            text = "${item.count}",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.width(24.dp),
-                        )
-                        IconButton(
-                            onClick = { onCount(item, 1) },
-                            modifier = Modifier.size(36.dp),
-                        ) { Text("+", style = MaterialTheme.typography.titleMedium) }
-                    }
+                    Text(
+                        text = "${item.count}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
                 },
             )
         }
