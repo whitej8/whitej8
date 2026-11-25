@@ -1,9 +1,13 @@
 package com.dosed
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.dosed.ui.DosedNavHost
 import com.dosed.ui.theme.DosedTheme
 
@@ -19,13 +23,34 @@ import com.dosed.ui.theme.DosedTheme
  */
 class MainActivity : ComponentActivity() {
 
+    private var openDoseEventId by mutableStateOf<Long?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        openDoseEventId = intent.doseEventId()
         setContent {
             DosedTheme {
-                DosedNavHost()
+                val eventId = openDoseEventId
+                DosedNavHost(
+                    openDoseEventId = eventId,
+                    onDoseOpened = { openDoseEventId = null },
+                )
             }
         }
+    }
+
+    /** Take now, on an alarm that is already showing: single task, so this is how it arrives. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.doseEventId()?.let { openDoseEventId = it }
+    }
+
+    private fun Intent.doseEventId(): Long? =
+        getLongExtra(EXTRA_DOSE_EVENT_ID, -1L).takeIf { it >= 0 }
+
+    companion object {
+        const val EXTRA_DOSE_EVENT_ID = "doseEventId"
     }
 }

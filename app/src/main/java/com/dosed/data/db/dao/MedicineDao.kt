@@ -24,6 +24,9 @@ interface MedicineDao {
     @Query("SELECT * FROM medications WHERE id = :id")
     fun observe(id: Long): Flow<MedicationEntity?>
 
+    @Query("SELECT * FROM medications WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    suspend fun activeList(): List<MedicationEntity>
+
     @Query("SELECT * FROM medications WHERE id = :id")
     suspend fun byId(id: Long): MedicationEntity?
 
@@ -83,6 +86,9 @@ interface MedicineDao {
 
     @Query("SELECT * FROM lookalike_pairs")
     fun lookalikes(): Flow<List<LookalikePairEntity>>
+
+    @Query("SELECT * FROM lookalike_pairs")
+    suspend fun lookalikePairsNow(): List<LookalikePairEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putLookalike(pair: LookalikePairEntity): Long

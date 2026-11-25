@@ -3,22 +3,220 @@ package com.dosed.data.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dosed.domain.DoseWindows
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 private val Context.preferences: DataStore<Preferences> by preferencesDataStore(name = "dosed")
 
 /**
- * Every number in the app is configurable, and they all live here (SPEC.md section 13).
+ * Every number in the app, with its default and its range.
  *
- * Nothing is read or written yet: a typed value arrives with the work that needs it, together
- * with its default and its range, so there is never a preference key nothing reads.
+ * They live in one place and out of the daily path, so the no-choices principle holds where it
+ * matters. The defaults are chosen so that the app is correct without anyone opening the settings
+ * screen (SPEC.md section 13).
  *
- * Two things never come here. The match, plausible-match and lookalike thresholds stay constants
- * in pure Kotlin, tuned against the photo corpus and covered by tests: a slider that quietly
- * loosens the check is a way to break it with no symptom. And the medicines themselves are rows
- * in Room, not preferences.
+ * Two things deliberately are not here. The match, plausible-match and lookalike thresholds stay
+ * constants in pure Kotlin: a slider that quietly loosens the check is a way to break it with no
+ * symptom. And the medicines are rows in Room, not preferences.
  */
+data class Settings(
+    /** How long before the alarm sounds again. Ten is a hard floor: Doze throttles exact alarms. */
+    val alertDelayMinutes: Int = 10,
+    /** Missed this long before the next dose, when the gap is at least this. */
+    val missedLeadHours: Int = 4,
+    /** The floor a dose always gets, however close the next one is. */
+    val minimumLiveMinutes: Int = 15,
+    /** A quarter of the gap back, up to this. */
+    val earlyCapMinutes: Int = 60,
+    /** After rejoining the home network. */
+    val homeOffsetMinutes: Int = 5,
+    /** How often a dose held for home sounds again while still away. */
+    val heldRealarmHours: Int = 4,
+    /** How long a held dose goes untaken before the caregiver is told. */
+    val awayAlertHours: Int = 8,
+    /** How often the Wi-Fi network is read while a dose waits for home. */
+    val homeCheckMinutes: Int = 15,
+    /** How long the pills must be steady before the camera fires, in tenths of a second. */
+    val autoCaptureHoldTenths: Int = 10,
+    /** Not a wait: the local verdict shows at once and this bounds how long an answer may arrive. */
+    val secondOpinionTimeoutSeconds: Int = 30,
+    val secondOpinionOn: Boolean = true,
+    /** The same failure this many times and the screen offers a manual clear and the call button. */
+    val repeatedFailureThreshold: Int = 3,
+    /** Bottle stock, not total. Overridable per medicine, because pack sizes differ. */
+    val reorderAtUnits: Int = 20,
+    val photoRetentionDays: Int = 30,
+    val fullScreenAlarm: Boolean = true,
+    /** Null is the device's own alarm sound. Silent is not offered. */
+    val alarmSoundUri: String? = null,
+    val organizerRows: Int = 7,
+    val organizerColumns: Int = 1,
+    /**
+     * The person's own name, which leads every caregiver message and is the MMS subject, because
+     * a caregiver may be looking after more than one person (SPEC.md section 6).
+     */
+    val nameOnMessages: String = "",
+) {
+    val windows: DoseWindows.Settings
+        get() = DoseWindows.Settings(
+            leadMinutes = missedLeadHours * 60,
+            minimumLiveMinutes = minimumLiveMinutes,
+            earlyCapMinutes = earlyCapMinutes,
+        )
+
+    val autoCaptureHoldMillis: Long get() = autoCaptureHoldTenths * 100L
+}
+
 class SettingsStore(context: Context) {
 
-    val dataStore: DataStore<Preferences> = context.applicationContext.preferences
+    private val store = context.applicationContext.preferences
+
+    val settings: Flow<Settings> = store.data.map { it.toSettings() }
+
+    suspend fun current(): Settings = settings.first()
+
+    suspend fun setInt(setting: IntSetting, value: Int) {
+        store.edit { it[setting.key] = value.coerceIn(setting.range) }
+    }
+
+    suspend fun setBoolean(setting: BooleanSetting, value: Boolean) {
+        store.edit { it[setting.key] = value }
+    }
+
+    suspend fun setText(setting: TextSetting, value: String) {
+        store.edit { it[setting.key] = value }
+    }
+
+    /** Every number, with the range it is held to. The screen reads these rather than repeating them. */
+    enum class IntSetting(
+        val label: String,
+        val key: Preferences.Key<Int>,
+        val range: IntRange,
+        val step: Int,
+        val unit: String,
+        val note: String = "",
+    ) {
+        ALERT_DELAY(
+            "Sounds again every", intPreferencesKey("alertDelayMinutes"), 10..60, 5, "min",
+            "Ten is a floor: Android throttles exact alarms in Doze to about one every nine minutes",
+        ),
+        MISSED_LEAD(
+            "Missed this long before the next dose", intPreferencesKey("missedLeadHours"), 1..12, 1, "h",
+            "Under this gap, three quarters of the gap is used instead",
+        ),
+        MINIMUM_LIVE(
+            "Shortest a dose stays live", intPreferencesKey("minimumLiveMinutes"), 5..120, 5, "min",
+        ),
+        EARLY_CAP(
+            "Can be taken early by", intPreferencesKey("earlyCapMinutes"), 0..240, 15, "min",
+            "A quarter of the gap back, up to this",
+        ),
+        HOME_OFFSET(
+            "Sounds again after getting home", intPreferencesKey("homeOffsetMinutes"), 0..60, 5, "min",
+        ),
+        HELD_REALARM(
+            "A held dose sounds again every", intPreferencesKey("heldRealarmHours"), 1..12, 1, "h",
+        ),
+        AWAY_ALERT(
+            "Tell the caregiver after", intPreferencesKey("awayAlertHours"), 1..24, 1, "h",
+        ),
+        HOME_CHECK(
+            "Check the network every", intPreferencesKey("homeCheckMinutes"), 5..60, 5, "min",
+        ),
+        AUTO_CAPTURE_HOLD(
+            "Hold still for", intPreferencesKey("autoCaptureHoldTenths"), 2..50, 1, "tenths",
+        ),
+        SECOND_OPINION_TIMEOUT(
+            "Second opinion may arrive within", intPreferencesKey("secondOpinionTimeoutSeconds"), 5..120, 5, "s",
+            "Not a wait: the verdict shows at once",
+        ),
+        REPEATED_FAILURE(
+            "Offer a manual clear after", intPreferencesKey("repeatedFailureThreshold"), 2..10, 1, "failures",
+        ),
+        REORDER_AT(
+            "Reorder at", intPreferencesKey("reorderAtUnits"), 0..500, 5, "in the bottle",
+        ),
+        PHOTO_RETENTION(
+            "Keep override photos for", intPreferencesKey("photoRetentionDays"), 1..365, 1, "days",
+        ),
+        ORGANIZER_ROWS("Pill box rows", intPreferencesKey("organizerRows"), 1..31, 1, ""),
+        ORGANIZER_COLUMNS("Pill box columns", intPreferencesKey("organizerColumns"), 1..8, 1, ""),
+    }
+
+    enum class BooleanSetting(val label: String, val key: Preferences.Key<Boolean>, val note: String = "") {
+        SECOND_OPINION(
+            "Second opinion", booleanPreferencesKey("secondOpinionOn"),
+            "Off means no photo ever leaves the phone",
+        ),
+        FULL_SCREEN_ALARM(
+            "Alarm on the lock screen", booleanPreferencesKey("fullScreenAlarm"),
+        ),
+    }
+
+    enum class TextSetting(val label: String, val key: Preferences.Key<String>, val note: String = "") {
+        NAME_ON_MESSAGES(
+            "Name on messages", stringPreferencesKey("nameOnMessages"),
+            "Leads every message to your caregiver, who may be looking after more than one person",
+        ),
+        ALARM_SOUND("Alarm sound", stringPreferencesKey("alarmSoundUri")),
+    }
+
+    fun valueOf(settings: Settings, setting: IntSetting): Int = when (setting) {
+        IntSetting.ALERT_DELAY -> settings.alertDelayMinutes
+        IntSetting.MISSED_LEAD -> settings.missedLeadHours
+        IntSetting.MINIMUM_LIVE -> settings.minimumLiveMinutes
+        IntSetting.EARLY_CAP -> settings.earlyCapMinutes
+        IntSetting.HOME_OFFSET -> settings.homeOffsetMinutes
+        IntSetting.HELD_REALARM -> settings.heldRealarmHours
+        IntSetting.AWAY_ALERT -> settings.awayAlertHours
+        IntSetting.HOME_CHECK -> settings.homeCheckMinutes
+        IntSetting.AUTO_CAPTURE_HOLD -> settings.autoCaptureHoldTenths
+        IntSetting.SECOND_OPINION_TIMEOUT -> settings.secondOpinionTimeoutSeconds
+        IntSetting.REPEATED_FAILURE -> settings.repeatedFailureThreshold
+        IntSetting.REORDER_AT -> settings.reorderAtUnits
+        IntSetting.PHOTO_RETENTION -> settings.photoRetentionDays
+        IntSetting.ORGANIZER_ROWS -> settings.organizerRows
+        IntSetting.ORGANIZER_COLUMNS -> settings.organizerColumns
+    }
+
+    fun valueOf(settings: Settings, setting: BooleanSetting): Boolean = when (setting) {
+        BooleanSetting.SECOND_OPINION -> settings.secondOpinionOn
+        BooleanSetting.FULL_SCREEN_ALARM -> settings.fullScreenAlarm
+    }
+
+    private fun Preferences.toSettings(): Settings {
+        val defaults = Settings()
+        fun int(setting: IntSetting, fallback: Int) = this[setting.key] ?: fallback
+        return Settings(
+            alertDelayMinutes = int(IntSetting.ALERT_DELAY, defaults.alertDelayMinutes),
+            missedLeadHours = int(IntSetting.MISSED_LEAD, defaults.missedLeadHours),
+            minimumLiveMinutes = int(IntSetting.MINIMUM_LIVE, defaults.minimumLiveMinutes),
+            earlyCapMinutes = int(IntSetting.EARLY_CAP, defaults.earlyCapMinutes),
+            homeOffsetMinutes = int(IntSetting.HOME_OFFSET, defaults.homeOffsetMinutes),
+            heldRealarmHours = int(IntSetting.HELD_REALARM, defaults.heldRealarmHours),
+            awayAlertHours = int(IntSetting.AWAY_ALERT, defaults.awayAlertHours),
+            homeCheckMinutes = int(IntSetting.HOME_CHECK, defaults.homeCheckMinutes),
+            autoCaptureHoldTenths = int(IntSetting.AUTO_CAPTURE_HOLD, defaults.autoCaptureHoldTenths),
+            secondOpinionTimeoutSeconds = int(
+                IntSetting.SECOND_OPINION_TIMEOUT,
+                defaults.secondOpinionTimeoutSeconds,
+            ),
+            secondOpinionOn = this[BooleanSetting.SECOND_OPINION.key] ?: defaults.secondOpinionOn,
+            repeatedFailureThreshold = int(IntSetting.REPEATED_FAILURE, defaults.repeatedFailureThreshold),
+            reorderAtUnits = int(IntSetting.REORDER_AT, defaults.reorderAtUnits),
+            photoRetentionDays = int(IntSetting.PHOTO_RETENTION, defaults.photoRetentionDays),
+            fullScreenAlarm = this[BooleanSetting.FULL_SCREEN_ALARM.key] ?: defaults.fullScreenAlarm,
+            alarmSoundUri = this[TextSetting.ALARM_SOUND.key],
+            organizerRows = int(IntSetting.ORGANIZER_ROWS, defaults.organizerRows),
+            organizerColumns = int(IntSetting.ORGANIZER_COLUMNS, defaults.organizerColumns),
+            nameOnMessages = this[TextSetting.NAME_ON_MESSAGES.key] ?: defaults.nameOnMessages,
+        )
+    }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,8 @@ fun DosedScreen(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** The hamburger at the top left of Today, which is the one way in to everything else. */
+    menu: (() -> Unit)? = null,
     scrollable: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -52,11 +55,16 @@ fun DosedScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
+                if (menu != null) {
+                    IconButton(onClick = menu) {
+                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    }
+                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.padding(
-                        start = if (onBack == null) 12.dp else 4.dp,
+                        start = if (onBack == null && menu == null) 12.dp else 4.dp,
                         top = 8.dp,
                         bottom = 8.dp,
                         end = 12.dp,

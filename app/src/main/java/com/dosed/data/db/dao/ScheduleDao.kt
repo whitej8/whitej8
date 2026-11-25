@@ -41,6 +41,9 @@ interface ScheduleDao {
     @Query("SELECT * FROM dose_slot_items")
     fun allItems(): Flow<List<DoseSlotItemEntity>>
 
+    @Query("SELECT * FROM dose_slot_items")
+    suspend fun allItemsNow(): List<DoseSlotItemEntity>
+
     @Query("SELECT * FROM dose_slot_items WHERE id = :itemId")
     suspend fun itemById(itemId: Long): DoseSlotItemEntity?
 

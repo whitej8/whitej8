@@ -36,7 +36,7 @@ import com.dosed.ui.common.appViewModelFactory
  * the job rather than the mechanism (SPEC.md section 9).
  */
 @Composable
-fun ReferenceWizardScreen(onBack: () -> Unit) {
+fun ReferenceWizardScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext as DosedApp
     val model: ReferenceWizardViewModel =
         viewModel(factory = appViewModelFactory(app) { ReferenceWizardViewModel(it) })
@@ -120,7 +120,7 @@ fun ReferenceWizardScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = onBack,
+                onClick = onContinue ?: onBack,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text("Done") }
         }

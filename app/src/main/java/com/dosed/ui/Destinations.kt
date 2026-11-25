@@ -15,6 +15,8 @@ package com.dosed.ui
 object Destinations {
 
     const val TODAY = "today"
+    const val MENU = "menu"
+    const val MEDICATIONS = "medications"
     const val SETUP = "setup"
     const val IMPORT = "import"
     const val DOSE_TIMES = "doseTimes"

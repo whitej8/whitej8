@@ -37,12 +37,14 @@ BULB = (25.0, 26.0, 83.0, 61.0)         # ellipse bounds
 PILLS = ((43.0, 43.0), (65.0, 47.0))    # knocked out of the bulb, so they survive tinting
 PILL_RADIUS = 11.0
 
-TRAY = (20.0, 64.0, 88.0, 70.0)
-BODY = (16.0, 73.0, 92.0, 92.0)
+# The legacy icon shows only the centre 72dp of this canvas, so anything past y=90 is cut off at
+# the bottom edge rather than merely close to it. The scale sits clear of that line.
+TRAY = (20.0, 60.0, 88.0, 66.0)
+BODY = (16.0, 69.0, 92.0, 86.0)
 
 # The candidate badge IS the scale's display: the tag knocked out of the body and lit in ink,
 # so the number belongs to the drawing instead of being stuck on top of it.
-BADGE_CENTRE = (54.0, 82.5)
+BADGE_CENTRE = (54.0, 77.5)
 BADGE_WIDTH = 62.0
 BADGE_HEIGHT = 13.0
 

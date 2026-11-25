@@ -71,7 +71,7 @@ import kotlin.math.roundToInt
  * is what as-needed looks like (SPEC.md section 8).
  */
 @Composable
-fun DosesScreen(onBack: () -> Unit) {
+fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext as DosedApp
     val model: DosesViewModel =
         viewModel(factory = appViewModelFactory(app) { DosesViewModel(it) })
@@ -133,6 +133,13 @@ fun DosesScreen(onBack: () -> Unit) {
                 onDragTo = { position -> drag = drag?.copy(position = position) },
                 onDrop = ::dropAt,
             )
+            onContinue?.let {
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = it,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                ) { Text("These are the dose times") }
+            }
             Spacer(Modifier.height(24.dp))
         }
 

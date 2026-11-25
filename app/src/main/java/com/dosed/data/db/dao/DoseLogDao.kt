@@ -37,6 +37,13 @@ interface DoseLogDao {
     )
     fun between(fromUtcMillis: Long, toUtcMillis: Long): Flow<List<DoseEventEntity>>
 
+    /** Everything that has closed, newest first. What History reads and what an export carries. */
+    @Query("SELECT * FROM dose_events WHERE status != 'OPEN' ORDER BY scheduledUtcMillis DESC")
+    suspend fun allClosed(): List<DoseEventEntity>
+
+    @Query("SELECT * FROM dose_events ORDER BY scheduledUtcMillis DESC LIMIT :limit")
+    fun recent(limit: Int): Flow<List<DoseEventEntity>>
+
     @Insert
     suspend fun insertEvent(event: DoseEventEntity): Long
 

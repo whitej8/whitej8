@@ -37,4 +37,18 @@ class PhotoStore(private val context: Context) {
     fun deleteReferences(medicineId: Long) {
         ReferenceFace.entries.forEach { deleteReference(medicineId, it) }
     }
+
+    private val overrides: File
+        get() = File(context.filesDir, "overrides").apply { mkdirs() }
+
+    /**
+     * The one and only place a dose photo is written, and it is reachable only from the override.
+     * A dose that passes writes nothing at all (SPEC.md section 4).
+     */
+    fun overrideFile(eventId: Long): File = File(overrides, "dose-$eventId.jpg")
+
+    /** Kept for a configurable retention, then deleted. The row keeps what the check said. */
+    fun deleteOverridePhoto(eventId: Long) {
+        overrideFile(eventId).delete()
+    }
 }
