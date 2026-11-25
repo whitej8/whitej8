@@ -8,17 +8,22 @@ import com.dosed.R
 import com.dosed.ui.common.DosedScreen
 
 /**
- * The destinations the menu reaches, standing empty until their own work lands.
+ * The destinations that are not built yet.
  *
- * Each one says which item of the work order fills it, so a screen that is still a placeholder
- * cannot be mistaken on the phone for a screen that is finished. The previous build's lesson was
- * the reverse of this: everything past the import step had never been looked at on a screen.
+ * Each one says so in the first line, in plain words, and then what it will be. It does not quote
+ * the specification at the person using the app: a screen that describes itself instead of doing
+ * anything is the thing this build is most at risk of accumulating, and it should at least be
+ * honest about which it is.
  */
 @Composable
-private fun Placeholder(title: String, awaiting: String, onBack: () -> Unit) {
+private fun Placeholder(title: String, coming: String, onBack: () -> Unit) {
     DosedScreen(title = title, onBack = onBack) {
         Text(
-            text = awaiting,
+            text = "Not built yet.",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = coming,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -28,55 +33,51 @@ private fun Placeholder(title: String, awaiting: String, onBack: () -> Unit) {
 @Composable
 fun SetupScreen(onBack: () -> Unit) = Placeholder(
     title = "Set up Dosed",
-    awaiting = "One continuous wizard, ten steps, portrait and rotation safe. SPEC.md section 14.",
+    coming = "It will walk through everything in one go: your medicines, the dose times, the " +
+        "photographs, and who gets told.",
     onBack = onBack,
 )
 
 @Composable
 fun MedicineScreen(medicationId: Long, onBack: () -> Unit) = Placeholder(
     title = "Medicine",
-    awaiting = "Medicine $medicationId: name, strength, which doses it is in, its reference " +
-        "photos, and the prescription folded away. SPEC.md section 7.",
+    coming = "One medicine: its strength, which doses it is in, its photographs, and the " +
+        "prescription it came from.",
     onBack = onBack,
 )
 
 @Composable
 fun DoseScreen(eventId: Long, onBack: () -> Unit) = Placeholder(
     title = "Dose",
-    awaiting = "Dose $eventId: the camera, the check over the live preview, and Taken anyway " +
-        "from the first failure. SPEC.md sections 4 and 5.",
+    coming = "The camera, and the check over what it sees.",
     onBack = onBack,
 )
 
 @Composable
 fun OrganizerScreen(onBack: () -> Unit) = Placeholder(
     title = "Pill box",
-    awaiting = "The filled box photographed, flattened and read compartment by compartment. " +
-        "SPEC.md section 11.",
+    coming = "Photograph the filled box, and have each compartment checked against its dose.",
     onBack = onBack,
 )
 
 @Composable
 fun HistoryScreen(onBack: () -> Unit) = Placeholder(
     title = "History",
-    awaiting = "A read-only log by day, with what the check said on an override. SPEC.md " +
-        "section 12.",
+    coming = "What was taken, what was late and what was missed, by day.",
     onBack = onBack,
 )
 
 @Composable
 fun ExportScreen(onBack: () -> Unit) = Placeholder(
     title = "Export",
-    awaiting = "CSV and a black and white PDF, carrying no images, no retake counts and no " +
-        "location. SPEC.md section 12.",
+    coming = "The log as a spreadsheet or a PDF, for a doctor to read.",
     onBack = onBack,
 )
 
 @Composable
 fun HomePlaceScreen(onBack: () -> Unit) = Placeholder(
     title = "Home",
-    awaiting = "Home matched by router ID, read at the alarm and while a dose is held. SPEC.md " +
-        "section 10.",
+    coming = "Hold a dose until you are home, by the Wi-Fi network the phone is on.",
     onBack = onBack,
 )
 
@@ -84,13 +85,16 @@ fun HomePlaceScreen(onBack: () -> Unit) = Placeholder(
 fun SettingsScreen(onBack: () -> Unit) {
     DosedScreen(title = "Settings", onBack = onBack) {
         Text(
-            text = "Every number in the app, with its default and its range. SPEC.md section 13.",
+            text = "Not built yet.",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = "Every number in the app, with what it is set to now.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // Not configurable, but this is where it is read off the phone: a sideload has no store
-        // listing, so the tag on the icon, the label and this line are the only places the build
-        // is visible (SPEC.md sections 13 and 19).
+        // A sideload has no store listing, so the tag on the icon, the label and this line are
+        // the only places the build is visible on the phone (SPEC.md section 19).
         Text(
             text = "Build ${stringResource(R.string.build_tag)}",
             style = MaterialTheme.typography.bodyMedium,
