@@ -7,45 +7,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The warning states the consequence and then allows the time anyway. SPEC.md section 8.
+ * The warning names the risk, not the arithmetic, and then allows the time. SPEC.md section 8.
  */
 class ScheduleWarningTest {
 
     private fun at(hour: Int, minute: Int = 0) = hour * 60 + minute
 
     @Test
-    fun `nine forty beside nine is warned about, with the window worked out`() {
+    fun `two doses close enough to be open at once are warned about`() {
         val warning = ScheduleWarning.crowding(at(9, 40), listOf(at(9), at(21)))
 
         assertNotNull(warning)
-        assertTrue(warning!!, warning.contains("40 minutes after the 9:00 AM dose"))
-        assertTrue(warning, warning.contains("30 minute window"))
-        assertTrue(warning, warning.contains("close exactly as 9:40 AM opens"))
+        assertTrue(warning!!, warning.startsWith("Both doses would be open at the same time."))
+        assertTrue(warning, warning.contains("40 minutes apart"))
+        assertTrue(warning, warning.contains("one handful could clear either"))
     }
 
     @Test
-    fun `a time with room around it says nothing`() {
-        assertNull(ScheduleWarning.crowding(at(14), listOf(at(9), at(21))))
+    fun `the headline says how close they are`() {
+        assertEquals("40 minutes apart", ScheduleWarning.headline(at(9, 40), listOf(at(9))))
     }
 
     @Test
-    fun `the first dose time of all has nothing to crowd`() {
+    fun `twice daily is not warned about`() {
+        assertNull(ScheduleWarning.crowding(at(21), listOf(at(9))))
+        assertNull(ScheduleWarning.headline(at(21), listOf(at(9))))
+    }
+
+    @Test
+    fun `the first dose time of all has nothing to overlap`() {
         assertNull(ScheduleWarning.crowding(at(9), emptyList()))
     }
 
     @Test
-    fun `a time that crowds the one after it names that one`() {
-        val warning = ScheduleWarning.crowding(at(20, 30), listOf(at(9), at(21)))
-
-        assertNotNull(warning)
-        assertTrue(warning!!, warning.contains("30 minutes before the 9:00 PM dose"))
+    fun `eight hours apart is exactly far enough`() {
+        // Two four hour windows meet and do not overlap.
+        assertNull(ScheduleWarning.crowding(at(17), listOf(at(9))))
+        assertNotNull(ScheduleWarning.crowding(at(16, 30), listOf(at(9))))
     }
 
     @Test
     fun `the ring wraps, so a late time can crowd an early one`() {
-        val warning = ScheduleWarning.crowding(at(23, 30), listOf(at(0), at(12)))
+        val warning = ScheduleWarning.crowding(at(23, 30), listOf(at(2)))
 
         assertNotNull(warning)
-        assertTrue(warning!!, warning.contains("12:00 AM"))
+        assertTrue(warning!!, warning.contains("2:30 hours apart") || warning.contains("2 h 30 min apart"))
     }
+
+    private fun assertEquals(expected: String, actual: String?) =
+        org.junit.Assert.assertEquals(expected, actual)
 }

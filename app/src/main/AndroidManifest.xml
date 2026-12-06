@@ -8,12 +8,19 @@
       missed dose produced silence indistinguishable from a dose taken on time. SPEC.md section 17.
     -->
 
-    <!-- The dose alarm: posting it, sounding it, and getting through Do Not Disturb. -->
+    <!--
+      The dose alarm: posting it, and showing it over the lock screen.
+
+      Three that used to be here are gone, because nothing in the app used them (audit,
+      2026-11-30). VIBRATE is for the Vibrator API, and the alarm vibrates because its channel
+      is configured to, which the system performs. WAKE_LOCK is for holding the CPU awake, and
+      the alarm path does not: the camera keeps the screen on with a window flag, and exact
+      alarms wake the phone themselves. ACCESS_NOTIFICATION_POLICY is for changing Do Not
+      Disturb, which this app never does: the channel is an alarm channel and the system decides
+      what that gets through.
+    -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Dose times. USE_EXACT_ALARM is granted on install, which a sideload can rely on. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -29,20 +36,30 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
 
     <!--
-      Reading which Wi-Fi network the phone is on, which Android gates behind location
-      permission. No coordinate is ever read or stored and there is no geofence. The background
-      flavour is needed because the read happens from an alarm with the app closed.
+      Telling home from everywhere else.
+
+      ACCESS_NETWORK_STATE reads what the connection exposes about itself: the gateway, the DHCP
+      server, the DNS servers. ACCESS_WIFI_STATE reads whether the radio is on, which is the one
+      failure that makes arrival undetectable.
+
+      **No location permission, of any kind.** The network's name and the router's address are
+      location data as far as Android is concerned, so reading them cost fine location and, from
+      an alarm with the app closed, background location as well. The fingerprint replaces them and
+      costs nothing (SPEC.md section 10).
     -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <!-- HomeMonitorService, only while a dose is held for home. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!--
+      SEND_SMS implies a phone. Declared not-required so the app still installs on a tablet or a
+      Chromebook, where the caregiver texts simply cannot send and Today says so.
+    -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".DosedApp"
@@ -80,6 +97,11 @@
         <!-- The next moment the schedule has to be looked at again. -->
         <receiver
             android:name=".alarm.AlarmReceiver"
+            android:exported="false" />
+
+        <!-- What the carrier said about a picture message, once it has said it. -->
+        <receiver
+            android:name=".data.messaging.MmsSentReceiver"
             android:exported="false" />
 
         <!-- Delay, and Take at home. -->

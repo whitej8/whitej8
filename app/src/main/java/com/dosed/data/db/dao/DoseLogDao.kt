@@ -41,6 +41,21 @@ interface DoseLogDao {
     @Query("SELECT * FROM dose_events WHERE status != 'OPEN' ORDER BY scheduledUtcMillis DESC")
     suspend fun allClosed(): List<DoseEventEntity>
 
+    /**
+     * Everything settled since a moment, for the week that goes in the caregiver's text.
+     *
+     * Scheduled rather than closed: a dose belongs to the day it was due, not the day somebody
+     * got round to correcting the log for it.
+     */
+    @Query(
+        """
+        SELECT * FROM dose_events
+        WHERE status != 'OPEN' AND scheduledUtcMillis >= :fromUtcMillis
+        ORDER BY scheduledUtcMillis
+        """,
+    )
+    suspend fun closedSince(fromUtcMillis: Long): List<DoseEventEntity>
+
     @Query("SELECT * FROM dose_events ORDER BY scheduledUtcMillis DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<DoseEventEntity>>
 

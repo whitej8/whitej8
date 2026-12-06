@@ -4,15 +4,20 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dosed.DosedApp
+import com.dosed.domain.CaregiverMessages
+import com.dosed.domain.CourseFinished
+import com.dosed.domain.DoseSchedule
 import com.dosed.domain.DoseStatus
 import com.dosed.domain.DoseTimeFormat
 import com.dosed.domain.ExpectedDose
 import com.dosed.domain.ExpectedLine
+import com.dosed.vision.CaptureGate
 import com.dosed.vision.Descriptor
 import com.dosed.vision.DoseCheck
 import com.dosed.vision.LabImage
 import com.dosed.vision.Pixels
 import com.dosed.vision.Segmenter
+import com.dosed.vision.SizeCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +26,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** What the camera asks for when the only thing missing is a steady hand. */
+internal const val HOLD_STILL = "Hold still"
 
 /**
  * One dose, from the camera opening to the dose closing.
@@ -36,9 +46,18 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         /** Nothing to capture: it clears with a plain Taken and sends nothing. */
         val nothingToPhotograph: Boolean = false,
         val checking: Boolean = false,
+        /**
+         * What the camera says while it waits: hold still, or what is missing from the frame.
+         *
+         * It was the fixed words "Hold still", which was the only thing the camera ever knew to
+         * ask for, because stillness was the only thing it waited for (user, 2026-12-04).
+         */
+        val hint: String = HOLD_STILL,
         /** What the check said, shown over the live preview with the one change that would fix it. */
         val problem: String? = null,
         val fix: String? = null,
+        /** Which kind of failure it is, in the check's own words. */
+        val headline: String = DoseCheck.DOSAGE_ERROR,
         /** The same failure this many times running: stop coaching, offer the way out. */
         val sameFailureCount: Int = 0,
         val escalated: Boolean = false,
@@ -46,16 +65,68 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         val caregiverNumber: String? = null,
         /** The camera could not start at all, so the dose closes without a capture. */
         val cameraUnavailable: String? = null,
+        /**
+         * The camera was open and the photograph itself failed: the lens was taken by another
+         * app, the write failed, the frame never arrived. Told apart from a failed check on
+         * purpose, because a failed check is about the pills and has a correction to try, and
+         * this is about the phone, where the only useful offers are another go and the way out.
+         */
+        val captureProblem: String? = null,
         /** Said out loud rather than fallen back on silently. */
         val usingFallbackMatcher: Boolean = false,
+        /**
+         * How long the delay puts a dose off for, and whether a hold for home is on offer.
+         *
+         * Both are on this screen as well as on the notification, because once the camera is
+         * open the notification is gone and backing out was the only way to put a dose off
+         * (user, 2026-12-04).
+         */
+        val delayMinutes: Int = 0,
+        val awayFromHome: Boolean = false,
+        /**
+         * False when the check could not establish a scale, so the sizes went unchecked.
+         *
+         * Said out loud. A pass that did not check size is not the same as one that did, and
+         * size is the only thing separating two strengths of the same tablet.
+         */
+        val sizeChecked: Boolean = true,
+        /** Put off, by a timer or until home: the screen's job here is finished. */
+        val putOff: Boolean = false,
         val analysisOnly: Boolean = false,
         val closed: DoseStatus? = null,
-    )
+        /**
+         * Said on screen once the caregiver has been asked, because the tap did the sending.
+         *
+         * It used to be an intent: the phone's messaging app opened with the number, the words
+         * and the picture filled in, and the person tapped send. Somebody confused enough to ask
+         * for help should not have to work a share sheet (user, 2026-12-05), so the message goes
+         * through the outbox like every other alert and this line says so.
+         */
+        val helpSent: String? = null,
+        /**
+         * Courses this dose just finished, said on the success screen and nowhere else.
+         *
+         * Empty for every ordinary dose, which is almost all of them: most medicines do not end.
+         */
+        val coursesFinished: List<CourseFinished> = emptyList(),
+    ) {
+        /** A dosage error is about the pills. Everything else is about the phone or the setup. */
+        val isDosageError: Boolean get() = headline == DoseCheck.DOSAGE_ERROR
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var lastCapture: Bitmap? = null
+
+    /**
+     * The day and the dose time this event belongs to, kept from the load.
+     *
+     * The dose's own day, not today: a dose opened just after midnight still belongs to the day
+     * it was due, and a course counts days of the course rather than days of the clock.
+     */
+    private var doseDate: LocalDate? = null
+    private var doseMinuteOfDay: Int? = null
 
     init {
         viewModelScope.launch { load() }
@@ -72,16 +143,31 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         val threshold = app.settings.current().repeatedFailureThreshold
         val state = app.database.doseLog().alarmState(eventId)
 
+        doseDate = Instant.ofEpochMilli(event.scheduledUtcMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        doseMinuteOfDay = slot?.minuteOfDay
+
         _state.value = _state.value.copy(
-            doseName = slot?.let { DoseTimeFormat.label(it.minuteOfDay) } ?: "",
+            doseName = slot?.let { DoseTimeFormat.heading(it.minuteOfDay) } ?: "",
             expectation = expectation,
             nothingToPhotograph = expectation.nothingToPhotograph,
             sameFailureCount = state?.sameFailureCount ?: 0,
             escalated = (state?.sameFailureCount ?: 0) >= threshold,
             caregiverName = caregiver?.name,
             caregiverNumber = caregiver?.mobileNumber,
+            delayMinutes = app.settings.current().alertDelayMinutes
+                .coerceAtLeast(DoseSchedule.MINIMUM_REPEAT_MINUTES),
+            awayFromHome = app.home.isAwayFromHome(),
             closed = event.status.takeIf { it != DoseStatus.OPEN },
         )
+    }
+
+    /** What the camera is waiting for, from the analysis thread. */
+    fun hint(text: String) {
+        if (_state.value.hint != text) {
+            _state.value = _state.value.copy(hint = text)
+        }
     }
 
     /** CameraX refused to bind the three together, so analysis is doing the capturing. */
@@ -91,6 +177,61 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
 
     fun cameraFailed(reason: String) {
         _state.value = _state.value.copy(cameraUnavailable = reason)
+    }
+
+    /** The photograph failed with the camera already open. */
+    fun captureFailed(reason: String) {
+        _state.value = _state.value.copy(captureProblem = reason, checking = false)
+    }
+
+    /** Asked once per dose, so Call and then Text is one message rather than two. */
+    private var helpAsked = false
+
+    /**
+     * Ask the caregiver, with the photograph of what is actually in the hand.
+     *
+     * **The tap is the whole of it.** Whether they chose to call or to text, the message and the
+     * picture go, with nothing further to confirm (user, 2026-12-05): somebody who has failed a
+     * dose check three times and reached for help is the last person who should be handed a
+     * share sheet. Call sends it too, so the caregiver is looking at the pills when they answer.
+     *
+     * It goes through the outbox, which retries and says so on Today if it cannot get through
+     * (SPEC.md section 6), so nobody is left believing a message went when it did not.
+     */
+    fun askForHelp() {
+        if (helpAsked) return
+        helpAsked = true
+        val bitmap = lastCapture
+        val problem = _state.value.problem
+        val who = _state.value.caregiverName ?: _state.value.caregiverNumber
+        viewModelScope.launch {
+            val photo = bitmap?.let {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        app.photos.helpFile(eventId).also { target ->
+                            target.outputStream().use { out ->
+                                it.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                            }
+                        }
+                    }.getOrNull()
+                }
+            }
+            app.caregiver.requestedAssistance(
+                doseTime = doseMinuteOfDay
+                    ?.let { DoseTimeFormat.label(it) }
+                    ?: _state.value.doseName,
+                problem = problem,
+                photoPath = photo?.absolutePath,
+            )
+            _state.value = _state.value.copy(
+                helpSent = who?.let { "Asked $it, with the photo." } ?: "Asked your caregiver.",
+            )
+        }
+    }
+
+    /** Another go: the camera is still bound, so this only clears the message. */
+    fun tryCaptureAgain() {
+        _state.value = _state.value.copy(captureProblem = null)
     }
 
     fun captured(bitmap: Bitmap) {
@@ -120,12 +261,14 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
                         checking = false,
                         problem = verdict.problem,
                         fix = verdict.fix,
+                        headline = verdict.headline,
                         sameFailureCount = count,
                         // After the same failure this many times, stop coaching and change what
                         // the screen offers. Repeating advice that has not worked is how someone
                         // gives up on the app.
                         escalated = count >= threshold,
                         usingFallbackMatcher = !outcome.usedEmbedder,
+                        sizeChecked = outcome.sizeChecked,
                     )
                 }
             }
@@ -157,12 +300,19 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         val medicines = app.database.medicines().activeList().filter { it.requiresImage }
         val lookalikes = app.database.medicines().lookalikePairsNow()
         return medicines.mapNotNull { medicine ->
-            val faces = app.database.medicines().referenceList(medicine.id).mapNotNull { reference ->
+            // Every shape and every face of it. A supplement sold as a mixture of tablets and
+            // softgels in one tub is one medicine with two shapes, and a pill that fails because
+            // it is the other shape in the same bottle is a false failure every single day
+            // (user, 2026-12-04).
+            val references = app.database.medicines().referenceList(medicine.id)
+            val faces = references.mapNotNull { reference ->
                 val bitmap = android.graphics.BitmapFactory.decodeFile(reference.path)
                     ?: return@mapNotNull null
                 val pixels = bitmap.scaledToCheckSize().toPixels()
                 val lab = LabImage(pixels)
-                val region = Segmenter.regions(lab).maxByOrNull { it.area }
+                // Not the card: it is pale, solid, and in a reference photograph it is
+                // usually the largest thing in the frame.
+                val region = CaptureGate.pillRegions(lab).maxByOrNull { it.area }
                 region?.let { Descriptor.of(lab, it, it.longSide) }
             }
             if (faces.isEmpty()) {
@@ -172,12 +322,94 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
                     medicineId = medicine.id,
                     name = medicine.name,
                     faces = faces,
+                    // The size of shape 0, measured against a card when that photograph was
+                    // taken. A medicine with several shapes of different sizes has no one size,
+                    // so it gets none and is not size checked.
+                    size = sizeOf(references),
                     lookalikeIds = lookalikes
                         .filter { it.medicationIdA == medicine.id || it.medicationIdB == medicine.id }
                         .map { if (it.medicationIdA == medicine.id) it.medicationIdB else it.medicationIdA }
                         .toSet(),
                 )
             }
+        }
+    }
+
+    /**
+     * What this medicine really measures, if its references agree on one answer.
+     *
+     * Shape 0 only, and only when every measured reference of shape 0 says the same thing within
+     * the tolerance. A medicine photographed in two shapes of different sizes genuinely has no
+     * single size, and inventing one from the first reference would fail the other shape every
+     * time it came up.
+     */
+    private fun sizeOf(
+        references: List<com.dosed.data.db.entities.MedReferenceEntity>,
+    ): SizeCheck.Known? {
+        val measured = references
+            .filter { it.shape == 0 }
+            .mapNotNull { reference ->
+                val length = reference.lengthMm ?: return@mapNotNull null
+                val width = reference.widthMm ?: return@mapNotNull null
+                SizeCheck.Known(lengthMm = length, widthMm = width)
+            }
+        if (measured.isEmpty()) return null
+        val longest = measured.maxOf { it.lengthMm }
+        val shortest = measured.minOf { it.lengthMm }
+        if (longest - shortest > SizeCheck.toleranceFor(shortest)) return null
+        return SizeCheck.Known(
+            lengthMm = measured.sumOf { it.lengthMm } / measured.size,
+            widthMm = measured.sumOf { it.widthMm } / measured.size,
+        )
+    }
+
+    /**
+     * Put it off for one delay, exactly as the notification's own action does.
+     *
+     * The cutoff is not moved by delaying, which is what keeps a repeatable delay from being a
+     * way of never taking a dose at all.
+     */
+    fun delay() {
+        viewModelScope.launch {
+            val log = app.database.doseLog()
+            val state = log.alarmState(eventId) ?: return@launch
+            val minutes = app.settings.current().alertDelayMinutes
+                .coerceAtLeast(DoseSchedule.MINIMUM_REPEAT_MINUTES)
+            val until = System.currentTimeMillis() + minutes * 60_000L
+            log.putAlarmState(
+                state.copy(
+                    delays = state.delays + 1,
+                    nextAlarmUtcMillis = minOf(until, state.missedCutoffUtcMillis),
+                ),
+            )
+            app.notifications.cancelDose(eventId)
+            app.coordinator.tick()
+            _state.value = _state.value.copy(putOff = true)
+        }
+    }
+
+    /**
+     * Put it off until the phone is home again: the same delay with a condition instead of a
+     * timer. It is held, not silenced, and the cutoff still closes it.
+     */
+    fun holdForHome() {
+        viewModelScope.launch {
+            val log = app.database.doseLog()
+            val state = log.alarmState(eventId) ?: return@launch
+            val hours = app.settings.current().heldRealarmHours
+            log.putAlarmState(
+                state.copy(
+                    waitingForHome = true,
+                    nextAlarmUtcMillis = minOf(
+                        System.currentTimeMillis() + hours * 3_600_000L,
+                        state.missedCutoffUtcMillis,
+                    ),
+                ),
+            )
+            app.notifications.cancelDose(eventId)
+            app.home.startWatchingIfWaiting()
+            app.coordinator.tick()
+            _state.value = _state.value.copy(putOff = true)
         }
     }
 
@@ -219,11 +451,24 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         )
         log.deleteAlarmState(eventId)
         app.notifications.cancelDose(eventId)
-        // Pill counts come down at the dose, on Taken and on Cleared by hand, never on Missed:
+        // Pill counts come down at the dose, on Taken and on a manual review, never on Missed:
         // that is when a pill is actually consumed (SPEC.md section 12).
         app.stock.consumeForDose(eventId)
+
+        // A dose that was taken is day one of any course it starts, and possibly the last day of
+        // one. Both on Taken and on a manual review: the pills went in either way.
+        val finished = app.medicines.doseTaken(
+            medicineIds = _state.value.expectation?.lines?.map { it.medicineId } ?: emptyList(),
+            on = doseDate ?: LocalDate.now(),
+            slotMinuteOfDay = doseMinuteOfDay ?: 0,
+        )
+
         app.coordinator.tick()
-        _state.value = _state.value.copy(closed = status, checking = false)
+        _state.value = _state.value.copy(
+            closed = status,
+            checking = false,
+            coursesFinished = finished,
+        )
     }
 
     override fun onCleared() {

@@ -125,49 +125,49 @@ Two things follow.
 
 ## 3. The dose timeline
 
-**Every dose time carries equal weight.** There is no first dose of the day, no anchor dose and
-no limit on how many a prescription calls for: the day is a ring of dose times, each sized by its
-neighbours. The gap that sizes the first dose of a day is the one back to the last dose of the day
-before, which is the same rule as every other dose and not a special case.
+**Every dose time carries equal weight, and every dose gets the same window.** There is no first
+dose of the day, no anchor dose and no limit on how many a prescription calls for.
+
+**A dose can be taken for four hours either side of its time.** One number, the same for every
+dose, which is a thing a person can hold in their head: a 9:00 PM dose can be taken from 5:00 PM
+to 1:00 AM, and outside that there is nothing to do but wait for the next one. The four hours is
+a setting (section 13), and it is the only thing in the app that decides whether a dose can be
+taken. Nothing else may contradict it.
 
 Every number below is a setting (section 13); defaults are shown.
 
 ```
-T - early window     the dose can be cleared from here
+T - 4 h              the window opens: the dose can be cleared from here
 T                    alarm sounds: "9:00 AM, take 4 pills"
 T + 10 min           alarm sounds again
 every 10 min after   alarm sounds again
-missed cutoff        alarm stops, dose closes as Missed, caregiver told
+T + 4 h              alarm stops, dose closes as Missed, caregiver told
 ```
 
-**The cutoff is measured back from the next dose, not forward from this one.** That is what lets
-the window stretch to fit the schedule instead of imposing one shape on every prescription.
+This replaces the arithmetic that used to size a window from the gaps between dose times: there
+is no lead, no three quarters rule, no early window sized by the neighbour and no minimum live
+window. Those bounds existed so that the windows of neighbouring doses met exactly and never
+overlapped, which made it impossible for one photograph to clear two doses. **That property is
+gone**, and the cost is stated here rather than discovered later.
 
-| Gap to the next dose | A dose is missed |
+**Two dose times less than eight hours apart have overlapping windows**, so both doses are open at
+once, one handful could clear either of them, and a dose could be taken twice. Dose times that
+close are **warned about when they are set, and then allowed** (section 8): the warning names the
+risk in plain words and the button goes ahead anyway. A schedule the app refuses to accept is a
+schedule that gets kept on paper instead.
+
+Worked out, with the default:
+
+| Schedule | What happens |
 | --- | --- |
-| At least the lead (default 4 h) | That long before the next dose |
-| Less than the lead | After **three quarters** of the gap |
+| 9 AM and 9 PM | Takeable 5 AM to 1 PM, and 5 PM to 1 AM. Four hours in the afternoon with nothing open. |
+| Once daily | Eight hours around it, and sixteen with nothing open. |
+| Four a day, 6 h apart | Every window overlaps its neighbours. Warned about at each one. |
+| 9:00 and 9:40 | Both open together for nearly eight hours. Warned about loudly. |
 
-**Early window** = a quarter of the gap back to the previous dose, capped (default 60 min).
-
-The second row and the early window are **the same rule seen from both ends**: three quarters of
-the gap for this dose plus a quarter of it for the next one's opening add to exactly the gap, so
-the windows meet and never overlap. One photo can never clear two doses.
-
-Worked out, with the defaults:
-
-| Schedule | Window per dose |
-| --- | --- |
-| 9 AM and 9 PM | 8 h. The morning dose closes at 5 PM, the evening one at 5 AM. |
-| Once daily | 20 h, so someone out all day can still take it when they get in. |
-| Four a day, 6 h apart | 2 h each. |
-| 9:00 and 9:40 | 30 min, and the first closes exactly as the second opens. |
-
-Two bounds keep it honest. **Never past the next dose's own opening.** And **never shorter than the
-minimum live window** (default 15 min), because a dose nobody can clear because its window shut
-before they reached the camera is worse than two windows that touch. That floor binds only for
-gaps under about an hour, and in the narrow band just above the lead where a fixed margin leaves
-almost nothing.
+**Between windows there is nothing to do, and Today says so.** The dose card counts down to the
+next dose in the same place and at the same size, rather than offering a button that would not
+work (section 14).
 
 **The repeat is anchored to T, not to "now".** A phone asleep until 10:50 with a 9:00 dose and a
 10 minute delay fires at 11:00, not 11:20.
@@ -186,7 +186,7 @@ cannot honour.
   no scheduled expectation to check it against, which is the whole meaning of as-needed.
 - **Clearing early.** From the moment the early window opens, the dose is available from Today,
   with the same camera and the same check as at the dose time. Nothing about it is a special case.
-- **Pill counts** come down **at the dose**, on Taken and on Cleared by hand, never on Missed,
+- **Pill counts** come down **at the dose**, on Taken and on a manual review, never on Missed,
   because that is when a pill is actually consumed. Filling the organizer consumes nothing: it
   moves pills from the bottle to the box. See section 12.
 
@@ -198,9 +198,28 @@ a user can swipe an ongoing notification away, so its `deleteIntent` re-posts it
 | Action | Effect |
 | --- | --- |
 | Take now | Opens the camera. This is the primary action and it is what tapping the notification body does. |
-| Delay | Quiet for one alert delay, then it sounds again. Repeatable until the cutoff. |
-| Take at home | Shown only when away from home. Holds the alarm, which then sounds again every 4 hours while still away rather than going silent until arrival. See section 10. |
-| No response | Treated as Delay. |
+| In 15 minutes | Quiet for one alert delay, then it sounds again. Repeatable until the cutoff. The label carries the real number of minutes. |
+| When I get home | Shown only when away from home. Holds the alarm, which then sounds again every 4 hours while still away rather than going silent until arrival. See section 10. |
+| No response | Treated as the delay. |
+
+**The two delays are one pair and are labelled as one.** A timer and a condition: remind me in
+fifteen minutes, or remind me when I get home. They used to read "Delay" and "At home", which
+named neither (user, 2026-12-04). Both are also on the dose screen itself, because once the
+camera is open the notification is gone and backing out was the only way to put a dose off.
+
+### Nothing sounds that cannot be answered
+
+Two gates, and both are about the same failure: an alarm with no right answer. At 8 AM the alarm
+went off for a dose whose pills had never been photographed, so the check had nothing to compare
+against and the only way out was to clear it by hand (user, 2026-12-04).
+
+- **Nothing sounds until setup has been through once.**
+- **No dose sounds while it contains a medicine with no reference photograph.** Per dose, not per
+  app, so a medicine added weeks later silences only the doses it is in.
+
+**The silence is said out loud.** Today carries a banner naming those medicines and saying that
+their doses will not sound, with a way straight to the camera. A silence nobody can see is worse
+than a noisy alarm, which is the whole premise of this app.
 
 **Viewing the dose screen silences the alarm. Losing focus resumes it.** Opening the app is not
 clearing the dose.
@@ -225,18 +244,47 @@ Three outcomes follow a capture:
 | Outcome | What happens |
 | --- | --- |
 | **Check passes** | The screen says **You Dosed** and the dose closes as Taken. Camera closes. No message to anyone. The photo is discarded. |
-| **Something's not right** | The specific problem is shown over the live preview, with the one change that would fix it. Retaking is automatic once the picture actually changes. Alongside it, and from the first failure, sits **I checked, these are right**. |
-| **I checked, these are right** | Dose closes as Cleared by hand. The photo and what the check said are sent to the caregiver. See section 6. |
+| **Dosage Error!** | The specific problem is shown over the live preview, with the one change that would fix it. Retaking is automatic once the picture actually changes. Alongside it, and from the first failure, sits **I DOSED**. |
+| **I DOSED** | The screen says **You DOSED** and says it was a manual review. The dose closes as a manual review, and the photograph and what the check said go to the caregiver by themselves. See section 6. |
+
+### Why it says I DOSED and not "I checked, these are right"
+
+The old wording claimed something the app cannot know and the person may not have done. If the
+pills were swallowed twenty minutes ago, the only way out of the camera was to claim to have
+compared pills that are no longer in the hand (user, 2026-12-04). **I DOSED** says exactly what
+the app has been told: these were taken, and nothing verified them.
+
+It is also the way out for a medicine whose dosage cannot be verified at all, which is the same
+sentence and therefore the same button.
+
+**It is only for pills actually taken.** Putting a dose off is the delay, a timer or until home,
+and both of those are on this screen for that reason. Clearing a dose that has not been taken is
+not an escape hatch, it is a false record.
 
 There is no retake quota before the override appears. Making someone fight the camera twice
 before letting them out is that recoverable cost charged twice over.
 
 **Those three phrases are the wording, not a paraphrase of it.** A pass reads **You Dosed**, a
-failure reads **Something's not right**, and the override button reads **I checked, these are
+failure reads **Dosage Error!**, and the override button reads **I checked, these are
 right**. The override is written in the person's own voice because it is an assertion, not a skip:
 a button that says only "anyway" reads as a way past the check, where this one says what the person
 is vouching for. Where this document names one of the three it uses these words, and the UI uses no
 others.
+
+### Both paths end on You Dosed
+
+A manual review is a dose taken: the person looked at the pills and said they were right. So it
+ends where a passed check ends, on **You Dosed**, with a line saying it was a manual review and
+who was told. It waits to be dismissed rather than vanishing after a second and a half, because
+unlike a pass it has something to say.
+
+**It is called a manual review, not "cleared by hand".** Cleared sounds like a failure was waved
+through, when what happened is that a person checked. That is the wording on Today, in History, in
+the pill box and in the exported log. The stored status name is unchanged, because it is written
+into dose logs that already exist and renaming it would make them unreadable.
+
+In History a manual review is picked out in the caution colour rather than the colour of a missed
+dose. A missed dose is the failure; this is a dose taken.
 
 ### Why the override and the audit are one feature
 
@@ -260,7 +308,7 @@ and they can reverse it with one drag.
 ### The one escape hatch
 
 If the camera cannot start at all (permission revoked, hardware busy, CameraX fails to bind), the
-dose screen shows **I checked, these are right** with no capture, and the text to the caregiver
+dose screen shows **I DOSED** with no capture, and the text to the caregiver
 says so: "9:00 PM cleared, no photo, camera unavailable." Principle 2 outranks principle 3. This
 path must exist and must be tested by revoking the camera permission with a dose live.
 
@@ -339,7 +387,7 @@ half-hidden pill is cannot hide the error that actually happens, which is *how m
 | Verdict | Condition | Screen |
 | --- | --- | --- |
 | **You Dosed** | Every expected medicine matched, in the quantity expected, and nothing present that is not expected | Dose closes. No message to anyone. |
-| **Something's not right** | Anything else | What could not be matched, by name where there is a name, and the one change that would fix it. Retake, and **I checked, these are right**. |
+| **Dosage Error!** | Anything else | What could not be matched, by name where there is a name, and the one change that would fix it. Retake, and **I DOSED**. |
 
 There is no third verdict. A definite problem and an unreadable photo put the user in the same
 place, looking at the pills and deciding whether to fix them or clear the dose, so giving those two
@@ -370,13 +418,13 @@ where most of the false failures were going to come from.
 Three cases, in the order they are actually likely.
 
 1. **Too many of something.** The dominant real error. A medicine matched more times than the dose
-   expects is a failure, named outright: **"2 Metformin matched, 1 expected."**
+   expects is a failure, named outright: **"Metformin dosage exceeded: 2, 1 expected."**
 2. **A medicine that belongs to another dose.** Matching runs against the **whole enrolled set**,
    not just this dose's expectations. It costs nothing extra and it produces the most useful
    sentence in the app: **"Metformin is not in the 9 PM dose."** That tells the user what to put
    back and where it belongs, which is more than any other error message manages.
 3. **Something enrolled nowhere.** Material that no match and no elimination accounts for reads as
-   **"Something here is not one of your medicines"**, and then **"Take it out"**. Least likely of
+   **"Unidentified item."**, and then **"Please remove it and try again."** Least likely of
    the three, and the loosest wording, because identifying an unknown object is a different and much
    harder problem: the sentence claims no count and no identity, only that something is there and
    what to do about it.
@@ -390,7 +438,7 @@ The failure to design against is a person who cannot get the app to match and gi
   lying about what it sees.
 - **A repeated failure is the app's problem, not the user's.** After the **same** failure three
   times in a row (configurable, section 13), stop coaching and change what the screen offers: say
-  the dose can be cleared by hand, promote **I checked, these are right**, and show
+  the dose can be cleared by hand, promote **I DOSED**, and show
   **Call <caregiver>**.
 - **The button says "Call" and then the caregiver's name**, taken from what was saved in setup,
   never the word "caregiver". Someone
@@ -408,11 +456,39 @@ The failure to design against is a person who cannot get the app to match and gi
   recognition.
 - **Match per medicine, in the quantity expected.** Two Atorvastatin means two matches, not one
   match and a count.
-- **Name what is missing.** "Metformin not matched." "Only 1 of 2 Atorvastatin matched." Never "a
+**A dosage error outranks a photo error on sight.** The two are not the same severity and the
+screen does not treat them as though they were: **Dosage Error!** is a filled red band, white on
+red, full width, with the sentence under it at heading size. **Photo Error!** is amber text, flat
+and quieter, because the phone being unable to take a readable picture is not an accusation about
+the pills. **Setup Needed** is quieter still.
+
+**The caregiver is offered from the first dosage error.** It used to appear only after the same
+failure three times running. The point of a named person is that somebody who is confused can ask
+for help, and being confused does not take three attempts. Two buttons, side by side:
+
+- **Call <name>**, which needs no permission and has always been there.
+- **Send photo**, which opens the phone's own messaging app with the caregiver's number, what the
+  check said, and the photograph of what is actually in the hand. Showing is easier than saying
+  when the question is which pill is which.
+
+**The photo is handed over, not sent behind their back.** The message opens filled in and the
+person taps send, so they see exactly what leaves the phone. A background MMS send that fails
+silently is the opposite of asking for help, and the queued caregiver texts (section 6) carry
+their words without the picture for that reason.
+
+**The register is flat and it is an error, not a conversation.** A failure is headed **Dosage
+Error!** when the pills are wrong, **Photo Error!** when the camera could not produce something
+readable, and **Setup Needed** when the app has not been given reference photographs yet. The
+sentence under it states the fault and then instructs: "Metformin dosage exceeded: 2, 1 expected.
+Please check your dosage and try again." Wording that softens it reads as a glitch in the app
+rather than as the wrong pills in a hand (user, 2026-11-30).
+
+- **Name what is missing.** "Metformin missing." "Atorvastatin dosage short: 1 of 2." Never "a
   pill is missing". Counting *matches* is fine, because matching is the reliable operation. Counting
   pills in the photo is not.
 - **Every failure names the one change that would fix it**, in the same breath as the problem. An
-  overcount is followed by "Put one back", an unaccounted-for object by "Take it out", a dark frame
+  overcount is followed by "Please check your dosage and try again.", an unaccounted-for object
+  by "Please remove it and try again.", a dark frame
   by the one thing to change about the light. A message that states only what is wrong leaves the
   person holding pills and guessing, which is how an app gets abandoned. The single exception is the
   repeated-failure escalation below, which stops coaching on purpose: advice that has not worked
@@ -426,8 +502,8 @@ The failure to design against is a person who cannot get the app to match and gi
   hit here: a "pills are touching" heuristic fired on a lone capsule, because one elongated blob
   looks like two tablets stuck together. It needs the expected count and a circularity threshold
   taken from real numbers, not a shape rule on its own.
-- **Face down is normal.** Reference capture takes both sides of each pill (section 9), so either
-  face matches.
+- **Face down is normal.** Reference capture stores the face that a pill shows whichever way up
+  it lands: one photograph where both sides look alike, both where they do not (section 9).
 - **Lookalikes are named as a group.** Two medicines the matcher cannot separate are checked by
   combined count, and a miss reads "one of Metformin or Lisinopril is missing". The lookalike
   warning is stated once on the medicine, never at dose time, and it says what it means for the
@@ -493,21 +569,107 @@ marked *carried* came from the old implementation; the rest are new and chosen t
 **No imprint OCR.** On a small white tablet an imprint is a few pixels tall, so reading it is a
 coin flip. It is not attempted and nothing depends on it.
 
-**Absolute size is not a matching term, and this follows from section 5's own rules.** The old
-build used size as a fraction of palm width, which cancelled camera distance. Nothing asks for a
-palm any more, and a reference photo is one pill alone on a dark surface at an unknown distance, so
-there is no scale reference at either end. Absolute size is simply not available. What is available
-is the ratio between regions **within one frame**, and that is used only as a tiebreaker among the
-medicines this dose expects, never in the distance.
+### Size, checked last and against a card
 
-The consequence has to be stated rather than discovered: **two medicines identical in colour and
-shape but different in size cannot be told apart.** That is not a new failure mode, it is the
-lookalike case, and the existing mechanism handles it: they become a lookalike group, checked by
-combined count, with the warning stated once on the medicine. If that ever proves too coarse, the
-fix is a known object in the reference shot, which is one-time friction at setup rather than
-friction at every dose.
+Size used to be absent, and the reason given was that there was no scale at either end: a
+reference photograph was one pill on a dark surface at an unknown distance. The consequence was
+stated here plainly, that two medicines identical in colour and shape but different in size could
+not be told apart, and so was the remedy if it ever proved too coarse, **a known object in the
+reference shot**. It proved too coarse. A 10 mg and a 20 mg of the same drug are routinely the
+same colour and the same shape, and taking the wrong one of those is not a cosmetic failure
+(user, 2026-12-04).
 
-**Distance**, the old weights renormalised after dropping absolute size:
+So something of known size goes in the reference photograph. **ISO/IEC 7810 ID-1 is 85.60 mm by
+53.98 mm everywhere in the world**: a credit, bank, loyalty or library card all measure the same,
+so a card needs no telling.
+
+**A US quarter, dime, nickel or penny will do instead** (user, 2026-12-04). Not everybody has a
+card at the kitchen table and a coin is in every pocket. What a coin lacks is the card's one useful
+property, since coins differ by country and denomination, so the person supplies it. Nothing
+guesses between them: a quarter read as a nickel scales every pill by 1.14, and a wrong scale
+passes a wrong pill in silence.
+
+**It is not a setting** (user, 2026-12-04). A setting is chosen once, in another part of the app,
+and then forgotten, and somebody who picked "quarter" in March and reaches for a card in April
+gets a camera that will not fire and a screen that cannot say why. So **it is asked on the screen
+that opens the camera**, and the walkthrough keeps the shape it had: the gather screen says a card
+or coin is one of the things to fetch, the screen after it asks which one they picked up, and the
+camera opens on the one they named (user, 2026-12-05). The answer is given while the thing is in
+their hand, which is the one moment it is reliable, and it is given again next time rather than
+remembered wrongly.
+
+**It is asked as intent, not as identification** (user, 2026-12-05). "What are you using for size
+reference?", answered before the camera opens, rather than "which coin is this?" asked of a frame.
+The app cannot identify a coin and never claims to: the answer is what the person is about to do,
+and the camera then goes looking for what they said.
+
+| On the chip | | |
+| --- | --- | --- |
+| **Magnetic Stripe Card (or similar)** | 85.60 mm long | The most accurate, because it is the biggest thing in the frame and an edge found two pixels out matters least. It names the shape rather than the account: a loyalty, hotel-key or library card is the same card to this. |
+| **Quarter** | 24.26 mm | |
+| **Dime** | 17.91 mm | |
+| **Nickel** | 21.21 mm | |
+| **Penny** | 19.05 mm | The one that is not grey, and the reason the colour test takes the choice as well as the size. |
+
+A coin is harder to find than a card for one reason: **a coin is the same shape as a tablet.** A
+card is a flat rectangle and nothing else in a reference photograph is, so finding it is a shape
+question; a disc beside a disc is not. So `CoinScale` leans on the two things that do separate
+them. The person said a coin is there, and which one. And a coin is **metal**: struck nickel and
+cupronickel sit near zero in Lab a and b and in the middle of the lightness range, where a white
+tablet is far lighter and a coloured one is far off the grey axis.
+
+**A cent is the exception, and it is why the colour test takes the choice too.** A penny is
+copper-plated zinc: warm, both a and b positive, chroma well clear of the grey the other coins
+have to sit in, and darker than a white tablet. Widening the grey band far enough to admit it
+would start admitting brown tablets, so the band is not widened: the copper band is used only when
+the person said penny, and the grey band only when they said one of the other three. A penny
+offered as a quarter is not found, and a quarter offered as a penny is not found either, which is
+what keeps the two scales apart (`CoinScaleTest`). Where it is not sure it reports nothing, and
+the screen says the sizes were not checked. At a hand's width
+of framing the card is about a thousand pixels long, so an edge found two pixels out is a fifth of
+a percent of scale error, far finer than the gap between two pill sizes. A coin is a quarter of
+that length, so the same two pixels are four times the error, which is the price of the
+convenience and is still inside the 8% tolerance below.
+
+**It has to be lying flat. It does not have to be square to the frame** (user, 2026-12-04). Nobody
+lines a card up with the edges of a photograph, and the first real frame had it at about twenty
+degrees, where the axis-aligned box round it is half as big again as the card, reports the wrong
+ratio and is half empty: the card was not a card, the gate waited for one forever and the shutter
+never fired. The shape is measured on the card's own rectangle now, at whatever angle it is lying
+(`OrientedBox`: convex hull, then rotating calipers), and how full that rectangle is is measured on
+the card's outline rather than on its lit pixels, because a bank card has dark print and a dark
+strip across it that are below the foreground threshold and leave holes. A disc still fills only
+π/4 of its own rectangle, so a pill is still not a card. Flat is still required: a card tilted away
+from the camera is a trapezium foreshortened by an unknown amount, it does not fill its own
+rectangle, and `CardScale` reports nothing rather than report a wrong scale.
+
+The pill's width and length in millimetres are then stored on its reference row. Nothing on the
+card is read, kept or sent.
+
+**At dose time the pills measure each other.** Nobody cares how many millimetres across a
+levetiracetam is; what has to hold is that it is the right size next to the lamotrigine beside it.
+A pill matched to a reference of known size implies a scale for the whole photograph, the
+reference's length over the pill's length in pixels, and every pill in one frame was photographed
+at one distance, so they must all imply the same scale. Two that disagree by more than the
+tolerance mean at least one is not the pill it was matched to. No card is needed for that. A card
+in the frame covers the case the pile cannot: a dose of one pill has nothing to be measured
+against.
+
+| | |
+| --- | --- |
+| **Order** | Identity first, by colour and the embedder. Size last, and only on pills already accepted. |
+| **Tolerance** | 8% of the pill's length, or 0.5 mm, whichever is larger. Unvalidated, like every threshold here; a lamotrigine 100 and a 150 differ by about 2 mm, which it separates with room. |
+| **A disagreement fails the dose** | The one place the preference for recall is inverted. A false failure costs one tap on I DOSED; a false pass on a 20 mg that should have been a 10 mg is silent, and an overdose is not recoverable. |
+| **No scale at all** | Reported, never treated as a pass: the screen says the sizes were not checked. |
+| **Touching pills** | A blob reported as several regions has one bounding box between them, so none of them is a measurement and all of them are skipped. |
+| **Unmeasured medicine** | A reference taken before there was a ruler in the frame has no size on record, so that medicine is not size checked, and its own screen says so and offers a retake. New ones cannot happen: the camera will not take a reference photograph without the card or coin in it (section 9). |
+| **The card is not a pill** | It is in the frame on purpose, so everything that treats a region as a pill filters it out first: `CaptureGate.pills`. The card is pale, solid and usually the largest object there, so "the biggest region" was the card. That region is what a reference is described from and what the dose check counts, so unfiltered it would have enrolled a descriptor of a bank card and counted it as a pill at every dose. |
+| **Nothing on the card is a pill either** | A card is not one flat colour: its printing, its chip and the shine along it are separate pieces, each about the size of a tablet. On the second frame off the phone the chip and a letter of the printing counted as two pills beside the one real one (user, 2026-12-04), which at dose time is two pills nobody took. A piece whose middle falls inside the card's outline belongs to the card. The outline, not the box: a card lying at an angle has the pill beside it inside its box as well. |
+
+The ratio between regions within one frame remains what it was, a tiebreaker that is not part of
+the distance. The size check above is a separate stage with its own verdict.
+
+**Distance**, the weights unchanged by any of this, since size is not one of them:
 
 | Term | Weight |
 | --- | --- |
@@ -517,7 +679,14 @@ friction at every dose.
 | Circularity | 0.04 |
 
 Distance to a medicine is the **best** distance across all of that medicine's reference photos,
-since either face may be the one showing.
+since either face may be the one showing, and since a medicine may have more than one shape.
+
+**A medicine can have several shapes.** Supplements are sold as a mixture in one tub, tablets and
+softgels together, or two sizes of gummy, and a pill that fails because it is the other shape in
+the same bottle is a false failure every single day (user, 2026-12-04). Shapes are numbered from
+0; the walkthrough only ever asks for shape 0, and further shapes are added from the medicine's
+own screen. Any shape matching passes. A medicine whose shapes are different sizes has no single
+size, so it is not size checked rather than being checked against the wrong one.
 
 **Thresholds.**
 
@@ -554,16 +723,47 @@ does it become something wrong. Do not inherit the old margin as a general gate.
    the minimum region size, reads as "something extra".
 5. **Let the signature lower a complaint, never raise one.** See The learned signature.
 
-**Gates before any of it** *(all carried)*: mean luma at least **45**, no more than **10%** clipped
-highlights, Laplacian variance at least **110**. Exposure is checked **first**, because finding the
-pills needs light and the old build reported "can't see the medicines" for a frame that was simply
-too dark.
+**Gates before any of it**: the lit part of the frame at luma **90** or more, no more than **10%**
+clipped highlights, Laplacian variance at least **110** over the lit pixels. Exposure is checked
+**first**, because finding the pills needs light and the old build reported "can't see the
+medicines" for a frame that was simply too dark.
 
-**Finding regions** *(all carried)*: keep regions between **0.15%** and **25%** of frame area, at
-Lab ΔE **18** from the estimated background colour, aspect ratio above **0.18**. Treat a region as
-two touching pills when it is **1.9×** the expected single-pill area **and** its circularity is
-below **0.70**. Both conditions are needed: on area alone a lone capsule reads as two tablets stuck
-together, which the old build got wrong.
+**The light is measured on the subject, not the frame** (user, 2026-12-04). It was the mean luma of
+the whole frame, at least 45, which is a measurement this app's own instructions break: a pill goes
+on a **dark** surface, so the surface is most of the frame and holds the mean down however well lit
+the pill is. A pill and a card on a real black background reported too little light and never
+fired. Sharpness had the same fault from the other end, since a flat black field has no edges in it
+and could drag a sharp pill under the variance threshold. So the light is read at the **top 1%** of
+the luma histogram, and the variance is taken only over pixels above half that, which between them
+are the pill and the card: the two things that have to be lit and in focus. One percent rather than
+five because the subject can be small, and a percentile rather than the maximum so a single
+specular highlight cannot pass a dark frame on its own.
+
+**Finding regions**: keep regions between **0.15%** and **25%** of frame area, aspect ratio above
+**0.18**. Treat a region as two touching pills when it is **1.9×** the expected single-pill area
+**and** its circularity is below **0.70**. Both conditions are needed: on area alone a lone capsule
+reads as two tablets stuck together, which the old build got wrong.
+
+**How far from the background a pixel has to be is found in the frame, not fixed at ΔE 18**
+(user, 2026-12-04). A fixed 18 assumes the surface is plain, and a real one is not: the first
+photograph this was ever run on, a tablet and a card on a dark leather chair, put **68% of the
+frame** over that line, and the chair, the card and the pill came back as one blob covering two
+thirds of the picture, which was then thrown away for being bigger than a quarter of the frame.
+The segmenter found nothing at all, and the camera waited for a pill lying right in front of it.
+So the threshold is Otsu's method over the histogram of distances from the background colour, with
+18 as the floor so an empty frame cannot produce a hair trigger, and the pass is repeated on what
+is left while more than **30%** of the frame is still foreground. On that photograph the threshold
+comes out at 61 and the foreground at 18%: the card and the tablet, separately.
+
+**A pill broken by its own markings is put back together.** That threshold lands above the
+printing on a tablet, because black ink on a white pill is further from the pill than the dark
+surface the pill is lying on. So a printed tablet arrives with a hole in it and a scored one
+arrives in two halves, which is wrong twice over: the shape is no longer the pill's, and **a
+scored tablet counts as two pills at every dose**. Pieces are joined when they nearly fill the
+outline round the pair (**0.88**), which is what pieces of one object do and what two pills lying
+side by side do not: the hull round two separate discs carries two empty wedges and fills about
+0.84. A piece that is already a flat rectangle is left alone, because the card is not a broken
+pill and taking its printing in tilts its rectangle until it no longer measures as a card.
 
 ### The second opinion
 
@@ -587,7 +787,7 @@ than two a day, and it keeps photos on the phone for every dose that passes.
    three second deadline was the wrong shape for this: it made the user wait a little **and** threw
    away answers that were nearly there.
 2. **It is asked only on a local failure.** A passing dose is never uploaded and never queried.
-3. **It may clear a failure or correct what the failure says.** "Metformin not matched" becoming
+3. **It may clear a failure or correct what the failure says.** "Metformin missing" becoming
    "that is Metformin, but there are two of them" is a refinement and is allowed. It can never
    *create* a failure, for the simple reason that it is never asked about a dose that passed.
 4. **Override outranks it.** The override stays on screen throughout, including while a call is in
@@ -681,9 +881,78 @@ same unless something genuinely needs more.
 
 ### Auto capture
 
-The camera takes the photo by itself once the pills are in frame, in focus and steady for about a
-second. No shutter tap, no confirm step. The screen is held on while the camera is open, because
+The camera takes the photo by itself once the pills are in frame, in focus and steady. No shutter
+tap, no confirm step. **Steady for as little time as it can be**: a second is not a realistic
+thing to ask of somebody holding a phone over a pill (user, 2026-12-05), so the hold is two
+frames' worth (0.2 s) and the rest is left to the camera's own shutter. Most of what that second
+was buying is bought elsewhere anyway: a frame reaches the stillness test only once the segmenter
+has found the reference and the pills in it, which a smeared frame does not allow, and the anchor
+test rejects a frame taken mid-swing on its own, with no waiting at all. The screen is held on while the camera is open, because
 the user is handling pills and not touching the phone. Results draw over the live preview.
+
+**Steady means steady enough, for long enough.** This compared each frame with the one before it
+and started the second again whenever a single pair differed, which is a test a hand-held phone
+cannot pass: the picture never stops moving a little, and auto-exposure keeps changing the whole
+frame's brightness while it settles. The screen read "Hold still" for as long as anybody was
+willing to hold it (user, 2026-12-04). So movement is measured against the frame the steady second
+started from rather than against the last one, and one frame over the line is noise: it takes two
+in a row, and the second of them dates the movement from the first, so a real move still restarts
+the clock at the moment it began. A phone being panned still never fires.
+
+**Stillness is asked last, and it is not allowed to silence the rest** (user, 2026-12-05). Each
+frame goes: is there enough light, then what is in the frame, then is it steady. It ran the other
+way round, with steadiness first, and that made the entire report conditional on something a
+hand-held phone close over a dime never quite achieves. The screen said "Hold still", the coin was
+never once looked for, and "Scanning for dime" could not appear at all however long anybody stood
+there.
+
+**And the wait has a ceiling.** Once the frame has the right things in it, stillness is only about
+blur, so it gets a second and a half (`AutoCapture.READY_FIRES_ANYWAY_MILLIS`) and then the
+shutter goes anyway. A slightly soft photograph of the right pills beats a screen that asks for ever.
+
+**The ceiling is for blur and nothing else.** "Not yet" had two meanings, not steady and already
+photographed, and `AutoCapture` gave the same answer for both, so the ceiling could not tell them
+apart: after a failed check it fired again a second and a half later at a scene nobody had
+touched, while the screen was saying "The photo retakes itself when the pills change" (user,
+2026-12-05). They are now `WAIT` and `SAME_AS_LAST`, and the ceiling reaches only the first.
+Waiting out blur has a deadline; waiting for the person to do something does not.
+
+**Both cameras get all of this.** There are two, and only two: the medication-addition camera
+(`ReferenceCamera`, used by the add-medicine screen and the reference walkthrough) and the dose
+camera. Everything in this section is written once and holds for both, because every one of these
+faults was found on one camera and was sitting in the other (user, 2026-12-05). The dose camera
+was the one still missing the stall watchdog and the capture timeout.
+
+**Nothing on this screen may be a dead end.**
+- The shutter arrives after **fifteen seconds** of the automatic path not firing. That is all
+  the fifteen seconds is: a timeout. The camera is supposed to work out for itself that the
+  frame is in focus and has the right things in it, and when it cannot, the person takes the
+  picture (user, 2026-12-05). It was sixty, then thirty, and both were a long time to stand over
+  a pill watching nothing happen.
+- **It is a shutter, and it takes the picture.** A round white ring where every camera app puts
+  it, not a labelled button, because what it does is take a photograph (user, 2026-12-05). It
+  used to raise a flag for the frame loop to notice, which routed the one control that exists
+  for when the automatic path is not working straight back through the automatic path: no
+  frames, no capture, and a button that does nothing at the moment it is needed.
+- **The shutter overrides every gate.** Light, contents, stillness: none of them is consulted
+  when a person presses it. Somebody looking at their own pills and their own coin has better
+  eyes for the frame than the segmenter does, and the gate is a help, never a cage. The one
+  exception is the budget fallback where analysis *is* the capture: there is no photograph to be
+  had without a frame there, so the press waits for the next one.
+- **Nothing is a setting here.** There was a "Hold still for" number in Settings, 0.2 s to 5 s,
+  that no camera ever read. It is gone: this is the camera's judgement to make and the person's
+  to override, not a dial (user, 2026-12-05).
+- A photograph that neither saves nor fails releases the screen after ten seconds with "That
+  photograph did not save. Try again.", rather than leaving the button disabled for ever.
+- **A camera that stops sending frames is said out loud.** Everything automatic on this screen
+  happens in the analyser, so when frames stop the hint freezes on whatever it last said and the
+  screen goes on looking exactly like a camera being patient. Three seconds without an analysed
+  frame now offers the shutter at once and says "The camera stopped sending frames. Take the
+  photo yourself." (user, 2026-12-05).
+- The auto-capture state is **per step**. It remembers the frame it last captured so that a
+  motionless phone cannot fire twice at the same frame, and the next medicine is photographed on
+  the same table with the same coin: one instance shared across the walkthrough would have read
+  the second scene as the first one again and refused to fire.
 
 ---
 
@@ -699,32 +968,109 @@ dose, section 5; that is a separate path and it never carries a caregiver's deta
 
 | Event | Message | Image |
 | --- | --- | --- |
-| Dose cleared by hand (override) | "Alex: 9:00 PM dose cleared without a passing check", then what the check said: "Metformin not matched", or "Something here is not one of your medicines" | Yes |
+| Dose cleared by hand (override) | "Alex: 9:00 PM dose cleared without a passing check", then what the check said: "Metformin missing.", or "Unidentified item." | Yes |
 | Dose cleared by hand, no capture possible | "Alex: 9:00 PM dose cleared, no photo, camera unavailable." | No |
-| Dose missed at the cutoff | "Alex: 9:00 AM dose missed." | No |
+| Dose missed at the cutoff | "Alex: 9:00 AM dose missed." then the week behind it: "In the past week Alex took all meds on time." or "Alex missed 5 doses and took 5 on time over the past week." | No |
 | Still not taken and still away | "Alex: 9:00 AM dose not taken, 8 hours, still out." | No |
 | A medicine needs reordering | "Alex: Metformin, 18 left in the bottle." | No |
+| The person taps Call or Text on a failed check | "Marita has requested assistance with 9:00 AM dosage." then what the check said: "Metformin missing." | Yes |
+
+**The table is what the app sends, not a cap on what it may send** (user, 2026-12-05). A message
+earns its place by being something a caregiver can act on.
 
 **Every message says who it is about, in its first words.** A caregiver may be looking after more
 than one person, and "9:00 AM dose missed" tells them a dose was missed without telling them whose.
 So the name leads the body of every message, and where the channel carries a subject it reads
-**"Dosed: Alex"** (MMS has a subject field; a plain text has none, which is why the name cannot live
+**"DOSED: Alex"** (MMS has a subject field; a plain text has none, which is why the name cannot live
 only there). A message is read on a lock screen among other notifications, so the name has to be in
 the part that shows without opening anything.
 
-**The name is the person's own, asked once**, in setup beside the caregiver (section 14, step 6) and
-editable in Settings. It is the only thing the app needs their name for. It goes to the caregiver's
-phone and nowhere else: the second opinion (section 5) sends the photo, the expectation and the
-verdict, and no name, and nothing about any of this reaches a network otherwise.
+**Setup asks for that name, on the caregiver step** (user, 2026-12-05). It was dropped as one more
+field to answer before the app had done anything (user, 2026-12-04), and what that left in
+somebody else's inbox was "Your person: 9:00 AM dose missed", which is a text nobody can act on.
+It is asked on that step because that step is what decides whether any text is ever sent: skip the
+caregiver and the name is never wanted. "Next" waits for it, the field says what it is for ("Every
+text leads with this: 'Marita: 9:00 AM dose missed'"), and it is editable afterwards in Settings.
+**"Your person" survives only as a fallback** for a caregiver saved before that field existed; it
+is not the ordinary case any more. The name goes to the caregiver's phone and nowhere else: the
+second opinion (section 5) sends the photo, the expectation and the verdict, and no name, and
+nothing about any of this reaches a network otherwise.
+
+### The week behind the missed dose
+
+**The missed-dose text carries the past week** (user, 2026-12-05). "9:00 AM dose missed" is true
+and nearly useless on its own: somebody reading it in another house cannot tell a bad morning from
+a bad month, and that is the only thing that decides whether they pick up the phone. So the tally
+follows the alert, never leads it, and the alert is still the first thing read.
+
+| The week | What it says |
+| --- | --- |
+| Nothing missed, nothing late | "In the past week Marita took all meds on time." |
+| Some of each | "Marita missed 5 doses and took 5 on time over the past week." |
+| One missed | "Marita missed 1 dose and took 20 on time over the past week." |
+| None on time | "Marita missed 3 doses and took none on time over the past week." Never "took 0 on time". |
+| A dose recorded late | Its own clause: "Marita missed 1 dose, took 1 late, and took 18 on time over the past week." A dose corrected from History is neither missed nor on time, and rolling it into either would be a false statement in the one message that has to be true. |
+| An empty log | Nothing. A first-week user who misses a dose is not told they took none out of none. |
+
+Seven days back from the dose being reported, counted off the dose log, by what each dose was
+**scheduled** for rather than when it was closed: a dose belongs to the day it was due, not the
+day somebody got round to correcting the log for it. The dose being reported is in the count,
+because it is already closed as missed by the time the text is built, and a tally that left it out
+would disagree with the sentence in front of it. The wording lives in `WeekInReview`, pure Kotlin,
+so it is tested rather than discovered in somebody's inbox (`WeekInReviewTest`).
+
+Only this message carries it. The override texts are about one dose and go out with a photograph,
+the away text is about a dose that is still open, and the reorder text is about a bottle.
+
+### The help request
+
+**The person can ask, with the photograph of what is in their hand** (user, 2026-11-30). Showing is
+easier than saying when somebody is confused about which pill is which, so the failed-check screen
+offers Call and Send photo from the first dosage error rather than after three.
+
+The words are the catalogue's, not improvised at the point of sending: **"Marita has requested
+assistance with 9:00 AM dosage."**, then what the check said, then the photograph (user,
+2026-12-05). It names the dose so the answer can be specific rather than "which one?", and it
+leads with the name like everything else, because it is read on a lock screen beside everything
+else.
+
+**The tap is the whole of it.** Messages go with as little input as the app can get away with
+(user, 2026-12-05), and that goes double here: somebody who has failed a dose check and reached
+for help is the last person who should then be handed a share sheet to fill in. So **both buttons
+send**, Call and Text alike, with nothing further to confirm. The choice on offer is how they would
+rather be answered, not whether anything is sent, and calling sends it too so that the caregiver
+who picks up is looking at the pills rather than being described them down the phone. It is sent
+once per dose, so Call and then Text is one message and not two.
+
+It goes through the outbox, like every other alert: it was handed to the phone's own messaging app
+once, so the person could see what was leaving, and an unsent draft is indistinguishable from a
+message that went.
 
 **The caregiver gets the problem, not the correction.** The sentence that tells the person at the
-camera what to change ("Put one back") belongs to them and stops there: sending a correction to
-someone in another house is an instruction to a person who cannot act on it.
+camera what to change ("Please check your dosage and try again.") belongs to them and stops there: sending a correction to
+someone in another house is an instruction to a person who cannot act on it. That holds for the
+help request too, which carries the problem and not the fix.
+
+### The photograph goes by itself
+
+**A manual review sends the photograph with no further input.** It is the one dose where the
+picture matters most, because the check did not agree and somebody else may want to look, so it
+cannot depend on the person remembering to send it.
+
+Android has exactly one way to do that without a tap: `SmsManager.sendMultimediaMessage`, which
+takes an already-encoded MMS PDU and does the carrier transport itself. Nothing in the SDK builds
+that PDU, so the app does, in pure Kotlin that is unit-tested byte by byte. The photograph is
+shrunk to fit what carriers accept, and the copy kept in the log is untouched.
+
+What cannot be tested off the phone is whether a carrier's MMSC accepts it. So the failure path is
+explicit: **if the picture message is refused, the words go out as a plain text instead** and the
+row records that the picture could not go. The alert is the words, and the words must arrive; the
+attachment is the part that is allowed to fail, and it never fails silently.
 
 The reorder message is in because ordering a refill is exactly the kind of correction the
 caregiver exists to make. It is configurable per caregiver and on by default.
 
-The away message exists because a dose held by Take at home can legitimately stay open for hours,
+The away message exists because a dose held by "When I get home" can legitimately stay open for hours,
 and at some point "still out" is worth knowing before it becomes "missed". It is **suppressed when
 the dose would close within one re-alarm of it**, since the missed message is already coming and
 two messages minutes apart about one dose is the noise this app spent a redesign removing. In
@@ -746,11 +1092,12 @@ them. One role, one word, in the UI and in the code.
 
 A caregiver is three fields, **configured in the setup wizard** (section 14, step 6) and editable
 afterwards in Settings. The fourth field on that step is not the caregiver's: it is the name the
-messages are about, above.
+messages are about, above, and "Next" waits for it the way it waits for the number.
 
 | Field | Required | Why |
 | --- | --- | --- |
 | **Name** | Yes | Not decoration. It is what the Call button on a failed check is labelled with, so someone stuck at the camera reads a person's name rather than the word "caregiver". |
+| **Your own name** | Yes | Not the caregiver's. In its own card, headed "You", above a card headed "Your caregiver": both are "a name" in a flat column of fields, and that column read as though it were asking twice about the same person, which is why the field was pulled out of the step altogether once (user, 2026-12-04, 2026-12-05). Settings splits them the same way. |
 | **Mobile number** | Yes | The channel that gets built. |
 | **Email** | No | The fallback for the photo. A text cannot be relied on to carry an image on every carrier, and an address saved here means that failure needs no second trip through setup. |
 
@@ -810,39 +1157,97 @@ day supply, refills and valid-until. Those are part of the medication list, and 
 a finished course stop reminding (section 8).
 
 - **Everything found is imported.** A name and a strength out of context are not something anyone
-  can usefully judge, so there is no approval pass. Corrections happen afterwards on the review
-  screen.
+  can usefully judge, so there is no approval pass. Corrections happen afterwards on the dose
+  times.
 - **Expired prescriptions are left out entirely**, not imported and switched off. The parser reads
-  the export's own dating lines (expiry, prescribed date, day supply, refills-before) and drops
-  finished courses, reporting how many it dropped.
+  the export's own dating lines (expiry, prescribed date, day supply, refills-before, and a
+  course stated in the directions) and drops anything whose stated expiry has passed, silently:
+  an expired prescription is not a medicine, so it is skipped the way a blank line is.
 - **Supplements and over the counter items are asked for** alongside prescriptions. They are in
   the same handful, so leaving them out makes the pill count wrong at every dose. So wherever the UI
-  offers to add one it reads **"Add a medicine or supplement"**: "medicine" and "medication" both
-  exclude the vitamins and supplements this app has to count, and a list that quietly excludes them
-  gets the handful wrong.
+  offers to add one it reads **"Add Medication or Supplement"**: either word alone excludes the
+  vitamins and supplements this app has to count, and a list that quietly excludes them gets the
+  handful wrong.
 - **A bottle label is a way in**, read on device with ML Kit text recognition, through the same
-  parser.
+  parser. A label is laid out by whatever fits on a curved bottle rather than by a computer, so
+  the parser handles two layouts a pharmacy export never produces, both found by photographing
+  real bottles and both of which failed quietly (user, 2026-12-04):
+  - **The sig printed above the drug name.** Looking only downwards found no frequency, so it
+    imported as as-needed, which is a dosing error rather than a cosmetic one. Directions are now
+    looked for above a name as well as below it, two lines up, stopping at the medicine above.
+    One sig belongs to one medicine: a line already read as one medicine's directions is never
+    read as another's.
+  - **The name wrapped onto the line above its strength.** A strength is what marks a line as a
+    medicine at all, so both halves were skipped and the medicine vanished. A name line followed
+    by a line that is nothing but a strength is now joined into one, bracketed equivalent doses
+    included: "50 mcg (2000 IU)".
+- **A supplement tub carries a name and nothing else.** No strength, no directions, so there is
+  nothing for the parser to recognise. The screen puts **the largest line of type on the label**
+  in as the name, because the largest type on a tub is almost always the product name, and leaves
+  it in a field to correct. That fallback lives with the text recognition and not in the parser,
+  because it needs the height of the text, which a string does not carry. **Nothing is said about
+  what was not read.** It used to warn that only the name had been read, which is a sentence about
+  two empty fields that are on the screen directly below it (user, 2026-12-04). If there is no
+  readable text at all, that *is* said, because then nothing happened at all.
 - **Thousands separators and percentages are dosing facts.** `1,000 mg` is a thousand milligrams.
   A `2 %` solution has a strength.
 - **The prescriber and the directions are kept**, verbatim, not parsed and discarded.
 - **Import is reachable from the menu** after the first import, not pinned to the main flow.
 
-### The import review screen
+### There is no import review screen
 
-Everything is already selected, and every row is editable.
+**An import lands on the dose times, grouped by time.** Pick the file and the next thing on screen
+is the day: each dose time with the medicines in it and how many of each, and an unscheduled group
+holding everything taken as needed (user, 2026-12-02).
 
-**What a row is checked against is the imported line itself**, shown verbatim beneath it. The
-import is a copy of the prescription, so there is nothing more authoritative to compare it to and
-usually no bottle in the room. The only error this screen exists to catch is a **parse** error:
-the line said one thing and the app read another. That is why the source line is kept character for
-character, and it is the one thing on this screen that cannot be edited.
+**One Add Medication or Supplement button, and the dialog asks when it is taken.** The button
+used to open the dialog on the FIRST dose time, so a supplement meant for 8 PM was filed at 8 AM
+and the 8 PM row looked as though nothing had happened. Nothing was dropped and no screen was
+stale: the preselected answer was simply wrong, and saving it took one tap. Putting a button
+inside every dose time fixed that by carrying the answer, and then there were five buttons doing
+one job, so there is one again (user, 2026-12-04).
 
-**The checkboxes come off.** They were removed from the schedule step and left here, and the
-question of whether they should also go was never settled. They go. The case for keeping them was
-dropping a line that is not a medicine at all, and that is served better by a per-row delete than
-by a checkbox, because a delete says what it does and a checkbox needs guessing at.
+- **Nothing is answered in advance.** No dose time is selected when the dialog opens.
+- **One or more dose times, not one.** The same medicine at every dose time of the day is
+  ordinary, so the chips are multi-select and it is scheduled into each one ticked (user,
+  2026-12-04). The count applies to each, and is edited per dose time afterwards.
+- **At least one dose time is required**, and there is no as-needed answer in this dialog. Add
+  stays disabled until a dose time is ticked. A medicine with no dose time is not reminded about,
+  not checked and not counted, so the app does not track one (user, 2026-12-04). No dose time
+  used to mean as needed, so forgetting to pick filed the medicine where nothing would ever
+  remind about it, and said nothing.
+  - **The UNSCHEDULED group stays** (user, 2026-12-04). The dialog can no longer put anything
+    there, but two things still can: an import, where a prescription is written as needed rather
+    than at a time, and dragging a medicine out of every dose time. Removing the group would
+    mean an imported prescription silently disappearing, so it remains as the place those land
+    and as the thing you drag out of to schedule them. Nothing in it is reminded about, checked
+    or counted, which is what the group says on it.
 
-**Mind the status bar inset.** The old build clipped this screen's title ("6 medications found" cut
+**Inside a dose time, medicines are in the order they were added**, oldest first. They were
+sorted by name, so anything new landed alphabetically, which usually put it above medicines that
+had been in that dose time for weeks (user, 2026-12-04).
+
+**The button that leaves this screen says "Continue"**, not "These are the dose times".
+
+A line-by-line review screen sat in between, every row shown against the line it was read from.
+It is gone. It asked for the same corrections the dose times ask for, one screen earlier and with
+no times on it, so the day was rearranged twice. Everything it offered has a home that is at
+least as good:
+
+| What the review screen did | Where it happens now |
+| --- | --- |
+| Correct a misread name or strength | The medicine's own screen, opened from the medicines list |
+| Delete something that is not a medicine | The same screen, "Remove this medicine" |
+| Put a medicine in a different dose | Drag it, on the dose times |
+| Take one out of every dose | Drag it to unscheduled, on the dose times |
+| Type one in with no file to read | The one-medicine screen, from "Type one in" |
+
+**Importing twice does not import twice.** With nothing in front of the database, a second run of
+the same export would put every medicine in again, and two of one medicine in one dose is a dosing
+error that nothing on screen would call one. A medicine whose name and strength are already there
+is skipped.
+
+**Mind the status bar inset.** The old build clipped a screen's title ("6 medications found" cut
 off at the top) for want of one, and it was almost certainly not the only screen affected. Apply
 insets everywhere rather than discovering them one screen at a time.
 
@@ -860,16 +1265,32 @@ character.
 Today has a menu of direct links. It replaces the two rows of one-word buttons ("Doses / Meds / Box
 / History / Places") that had to be guessed at.
 
-- **It opens from a hamburger at the top left of Today** and is a screen of its own, not a panel
-  over the day.
-- **Two editing destinations come first**, each with its own screen: **Doses**, which is the dose
-  times and what is in each, and **Medications**, which is the list, every row opening that medicine
-  to be edited. Every medicine as its own menu entry was the earlier design and is dropped: it put
-  six rows of one kind of thing above every other destination, and the menu stopped reading as a
-  menu.
-- Also in it: reference photos, organizer, history, export, home, settings, and
-  **Call <caregiver>** (section 5), the call pinned to the foot of the screen.
+- **It opens from a hamburger at the top right of Today** and is a screen of its own, not a panel
+  over the day. The right is where a thumb is, and a drawer over Today would put the dose behind a
+  scrim, which is the one thing the screen is for.
+- **One group per thing a person thinks in**, and each group's own screen sits behind the first row
+  of it: **Medicines & supplements** (prescriptions, then the list, every row opening that medicine),
+  **Dose Times** (the times and what is in each), and **Pill box** (the week). Every medicine as its
+  own menu entry was an earlier design and is dropped: it put six rows of one kind of thing above
+  every other destination, and the menu stopped reading as a menu.
+- **Everything else** is a fourth group at the foot, where it does not compete with those three:
+  reference photos, history and export, home, settings and setup.
+- **Call <caregiver>** (section 5) is pinned under them, labelled with a person's name and never
+  with the word caregiver.
 - It is a menu of destinations, not a menu of choices, which is why it does not break principle 4.
+
+### The pill box week
+
+The third group is the week as the box itself: **a column per day, a row per dose time**.
+
+- **No compartment is ever empty.** An empty square says nothing, and a square with a mark in it
+  says which state the dose is in. A dose still to come is the Dosed tick in grey, not a blank.
+- Seven states, each with its own mark and all of them named on the screen: Dosed, Dosed late,
+  Dose Now, Waiting for home, Manual review, Missed, To come. A day before anything was ever
+  logged is To come rather than Missed: the app was not watching yet.
+- **Refill now sets the box back to a full week**, counted from the schedule rather than guessed
+  at. Filling moves pills from the bottle into the box and consumes nothing, which is what makes a
+  reorder visible while a full box still stands between somebody and running out (section 12).
 
 ---
 
@@ -917,29 +1338,221 @@ Opening a dose time lists its contents in two groups, in this order:
 
 ### Prescriptions that run out
 
-**Only a stated expiry or refills-lapse date may stop a reminder.** Supply arithmetic may not,
-because a chronic medicine dispensed 30 days at a time and quietly renewed looks identical to a
-finished course, and switching off a live reminder is a missed dose.
+**Only a stated expiry may stop a reminder.** Not supply arithmetic, because a chronic medicine
+dispensed 30 days at a time and quietly renewed looks identical to a finished course, and
+switching off a live reminder is a missed dose. And **not a refill-by date**: "3 refills before
+December 1, 2026" is the date the pharmacy stops filling it without a new authorisation, not a
+date the medicine stops being taken. An export carries that line under every medicine printed
+below it, so reading it as an end date stopped a whole medication list on one morning.
 
 A lapsed course is announced on Today with a one-tap **It has been renewed** that re-arms its
 alarms immediately.
+
+### A course of a stated number of days
+
+**Most medicines do not end. The ones that do say so in the directions**, in words: "for 10
+days". That is the only thing that gives a medicine a course. A day supply is how much was
+dispensed, never how long to take it for.
+
+- **Day one is the day the first dose is actually taken**, not the written date, which on a real
+  export can be a year old. A course that has not been started has no end.
+- The course ends at the **last dose of its final day**, and that dose's success screen says so:
+  "amoxicillin: that was the last dose of the 10 day course." Said at the last dose of the day
+  rather than the first, because an earlier dose of that day is not the last one.
+- **That is the whole announcement.** No notification afterwards, no banner on Today, no message
+  to the caregiver. From the next day it is simply not part of the dose.
+
+### Refills that lapse soon
+
+The refill-by date ends nothing, so the only useful thing to do with it is say so **in advance**,
+while there is still time to get the repeat written: a notice on Today from 14 days out, counting
+down, as part of the ordinary day.
+
+- **Nothing is ever said once the date has passed.** A date two months gone is noise on a screen
+  whose job is the next dose.
+- **Never during an import.** An import is a page of medicines being checked against a
+  prescription; a pharmacy errand in the middle of it is an interruption, not news.
+- A medicine whose course has finished gets no refill notice: it said its piece at its last dose.
+
+### An evenly split day
+
+Moving a dose time by hand leaves the day lopsided, so the app **offers** the even day: the
+earliest time stays, the rest move to meet it, two doses 12 hours apart, three 8, four 6. One
+prompt with the times spelled out and one button. It is never applied silently, because moving a
+time was deliberate and the other times belong to the person too.
 
 ---
 
 ## 9. Reference photos
 
+**The app speaks as I, not as DOSED and never as it** (user, 2026-12-04). "I need a reference
+image of each pill", "I can't use the camera", "I can't recognize your size reference". The name
+is still capitalised wherever it is the name, and it is still what the person did: "You DOSED".
+
 Required. The check needs them, so they are not optional and not skippable for a medicine that is
 in a dose.
 
+- **It opens on what it is for.** The camera compares what is in your hand against these
+  photographs at every dose, and the bottles want fetching before it starts, so the first screen
+  says both and lists the medicines to go and get. Being asked for a photograph, or for the
+  camera, with nothing on screen to say why is what this replaces (user, 2026-12-03).
 - **The user is walked through taking them**, one medicine at a time, with a success step and
   automatic advance to the next. Not a list to keep revisiting.
-- **Instructions are specific and change by form.** "Please place 1 pill on a dark surface", then
-  "Now turn it over". Liquids, inhalers, creams and anything else get their own wording. Not every
-  medicine is a pill.
-- **Both faces, every medicine.** This is what makes a face-down pill matchable at dose time.
+- **Instructions are specific and change by form.** Liquids, inhalers, creams and anything else
+  get their own wording. Not every medicine is a pill.
+- **The gather screen tells; the next screen asks** (user, 2026-12-05). The walkthrough keeps the
+  shape it had, and the question is added to it rather than put in front of it. The buttons say
+  where they go and nothing else: **Next** on the gather screen, since the sentence above it
+  already says what to fetch, and **Continue and Open Camera** on the screen that asks, since that
+  tap both keeps the answer and opens the camera.
+  - The **gather screen** lists the bottles to fetch with the card or coin among them ("For size
+    reference only, a magnetic stripe card (or similar) or a US quarter, dime, nickel or penny"),
+    says what happens to a card ("Any card will do, even an expired one. I measure its long edge
+    and nothing else: no number is read, nothing is stored, and it is never charged"), and has the
+    button, now reading "Next".
+  - The **next screen**, the one that opens the camera for a medicine, asks "What are you using
+    for size reference?" over five options: Magnetic Stripe Card (or similar), Quarter, Dime,
+    Nickel, Penny. "Continue and Open Camera" is dead until one is picked. The answer is carried to
+    the next medicine rather than asked again, and is still shown there so it can be changed
+    halfway through a walkthrough.
+  - The same question, as one tap that opens the camera, is on the retake row of a medicine's own
+    screen (user, 2026-12-04).
+- **Two pills, one each way up, in one photograph.** "Put 2 pills down with your card, one face up
+  and one face down", with "Or if you prefer, use 1 pill and I'll prompt for a 2nd image" under
+  it, quieter and on the same screen: a suggestion that reads as a rule leaves somebody with one
+  pill left in the bottle stuck (user, 2026-12-04). Not offered for a half tablet, which is flat
+  on one side, so two of them lying down are not two faces. Both sides are then on record from one shutter press
+  instead of two rounds with the pill turned over in between. There is one file per face and one
+  region described per file, so the photograph is cut in two: the left pill becomes the front, the
+  right one the back, each cut with three quarters of its own size round it so the surface is
+  still most of the cutting and the segmenter can still find the background. The card is cut away
+  with the rest, which costs nothing, because the pill was measured against it as the shutter went
+  and the millimetres are already on the row. One pill in the frame is not an error: the
+  walkthrough asks for the second side the way it always did.
+- **The ruler is named in the instructions.** "Put 2 pills down with your dime": they named it
+  on the way in, so it is the thing in their hand rather than a category. While the camera is
+  still looking for it, it is "size reference" instead, and it takes its name only once it has
+  been matched (section 9, the hint).
+- **No instruction says what surface to use.** It said "on a dark surface", which is the app
+  asking the person to arrange the world for the segmenter's convenience, and which was also
+  wrong: the first frames it ever saw were on dark leather, and the dark was never the problem.
+  Finding the pill is the app's job (section 5).
+- **The camera is the app's own, not the phone's.** `ACTION_IMAGE_CAPTURE` handed the job to
+  whatever camera app was installed, and with it the shutter, the focus and the flash. All three
+  were wrong here: there was a shutter to tap where the design says the photograph takes itself,
+  and the flash fired every time and washed a yellow pill out to white (user, 2026-12-04).
+  - **Neither camera ever flashes, and both have a torch.** At close range the LED is a point
+    source hard against the subject: it blows the highlights, the phone's own body shadows the
+    pill from the other side, and colour carries 0.28 of the match weight, so a pill recorded as
+    white poisons every dose checked against it afterwards. A **flash** makes that worse in a
+    particular way: it fires at the capture and not in the preview, so the gate judges one scene
+    and the file records another. A **torch** is on continuously, so the preview, the gate and
+    the photograph are all lit the same way, and it can be turned off again when the picture
+    looks washed out.
+    - The control is the chip in the corner, reading **LIGHT**, off by default. It was a chip
+      reading NO FLASH, drawn exactly where a camera app puts its flash toggle and not tappable
+      (user, 2026-12-04).
+    - **The dose camera had `FLASH_MODE_AUTO`** until now, so a reference taken in room light
+      could be matched against a dose lit by the LED. Both are off, and both have the same
+      torch.
+  - **It does not want a close-up.** The segmenter discards any region covering more than a
+    quarter of the frame, so a pill filling the screen is thrown away as background. About a
+    hand's width across the frame, with the pill and the card both in it, puts a 10 mm pill at
+    roughly 128 px at 1080p and more on full sensor resolution, which is ample.
+  - **It takes itself**, once the frame is steady, with the quality gate ahead of it so a dark
+    or blurred frame is not what gets kept. The hold is as short as it can be, and there is no
+    shutter to tap until the automatic path has had its fifteen seconds and not fired.
+  - **Steadiness is not enough on its own.** A phone lying on a table is perfectly still, so the
+    walkthrough opened and immediately photographed the carpet (user, 2026-12-04). Nothing is
+    captured until the frame has something in it: `CaptureGate` wants a pill-shaped region and
+    the card, and until both are there the screen says which one is missing. A cheque-deposit app
+    works this way round too. The order was stillness, then quality, then contents, to run the
+    segmenter about once a second rather than per frame; it is now light, then contents, then
+    stillness, because the saving was paid for in silence (see **Stillness is asked last**).
+  - **It gates on the contents, never on a match.** Waiting for the pills to *match* would be a
+    stronger gate and a far worse one: the wrong pill would leave the camera doing nothing and
+    saying nothing, and a silent failure is the one outcome this app exists to prevent. The dose
+    camera gets the same gate, for the same reason, and its verdict still comes after the shutter.
+  - **There is no screen between the shutter and the next instruction.** Processing starts the
+    moment the picture is taken. A card with a tick on it used to sit in between, which is an
+    approval step for a photograph nobody was asked to approve (user, 2026-12-04).
+  - **After a minute of not firing, there is a shutter.** A full width "Take the photo" button,
+    on both cameras, which takes the next frame and asks the gate nothing at all. The gate is a
+    help and never a cage: a pill and a card were on a black background, the shutter never went,
+    and there was nothing on screen to press (user, 2026-12-04). A photograph taken this way is
+    treated like any other, so a frame with no card in it records no size, which the medicine's
+    own screen then says.
+  - **The hint says what it is scanning for and what it has found.** A line each, and each line
+    turns into what was found as soon as it is found (user, 2026-12-05):
+
+    | | |
+    | --- | --- |
+    | **Scanning for quarter** | then **Quarter found** |
+    | **Scanning for medication** | then **Medication found, 1 side** or **Medication found, both sides** |
+
+    A screen that only ever lists what is missing leaves somebody holding a phone over a pill
+    with no idea whether anything at all is being seen, or which half of it to fix. It said
+    "Pill on a dark surface", which reads as an instruction when the pill is already on a dark
+    surface, and the surface was never the problem.
+    - **The reference is named from the first frame.** They said what they were using on the
+      screen before this one, so "Scanning for quarter" is a report on the search rather than a
+      demand, and it does not have to hide behind "size reference" until it is sure.
+    - **Which face is the front is nobody's business.** Two pills down means both sides are on
+      record, whichever way round they went (user, 2026-12-04). So the line counts sides rather
+      than naming them.
+    - **Both found is the shutter.** The reference and the medication together are what the gate
+      is waiting for; stillness is all that stands between that and the photograph.
+  - **After twenty seconds of not finding the reference, it says so.** "I can't recognize your
+    size reference. Please use another card or coin." A coin's denomination cannot be read off a
+    frame at this size, so the app knows which coin only because it was named on the way in, and
+    when it cannot find that coin "still looking" is not the useful thing to say (user,
+    2026-12-04). The shutter still arrives at fifteen seconds, so neither message is a dead
+    end.
+  - The largest still the camera offers, quality over latency. This one photograph is matched
+    against for as long as the medicine lasts and nothing is waiting on it.
+- **A card goes in the frame, as a ruler, and the camera waits for it.** A credit, bank, loyalty
+  or library card: they are all 85.60 mm by 53.98 mm. It is what records the pill's size in
+  millimetres, which is what lets a 10 mg be told from a 20 mg (section 5). Flat and square to
+  the frame. Nothing on the card is read, kept or sent, and the screen says so.
+  - **It is in the list of things to fetch**, in the same type as the medicines, reading
+    "A bank or credit card (for size reference only)", and the button under that list says
+    "I have my medications and a card". It was two paragraphs below the list, where a few
+    medicines pushed it off the bottom of a screen that then asked only about the medicines, and
+    those paragraphs explained the ruler and the privacy at a length nobody needed: what it is
+    for fits in the brackets, and where to put it belongs on the capture screen (user,
+    2026-12-04).
+  - **It is in the instruction on the capture screen itself**: "Place 1 pill on a dark surface,
+    with your card beside it", and every other form's wording likewise. The intro screen is not
+    where somebody is standing when they need to know (user, 2026-12-04).
+- **A medicine can have more than one shape**, added from the medicine's own screen rather than
+  in the walkthrough, which only ever asks for the first. Any shape matching passes (section 5).
+- **One photograph, and the app decides whether it needs another.** A pill at dose time lands
+  whichever way up it falls and nobody is going to turn pills over to help the camera, so the
+  question is whether the stored face covers both. A **plain** face does: the other side looks
+  much the same. A **marked** one does not, so an imprint, a score line or printed text means the
+  other side is asked for, and the screen says which of the two reasons it is. The second reason
+  is **another medicine in the same dose that looks like it**, where the other side is the thing
+  most likely to separate them. Where the measurement cannot tell, it asks: a photograph costs
+  one tap now, a pill that will not match costs a failed dose every day until somebody works out
+  why (user, 2026-12-03).
+- **The threshold is not validated.** It is set so a plain tablet passes and a scored one does
+  not, tested against synthetic pills, and it wants a corpus of real photographs before anybody
+  trusts the number.
+- **The screen that opens the walkthrough says what it is for, not how it works.** One line:
+  "DOSED needs a reference image of each pill, so it can verify you have DOSED correctly." It
+  opened with what happens at every dose and how the comparison is made, which is the app's own
+  business (user, 2026-12-04).
 - **No counts anywhere.** Never "1 of 10". It implies a target and the number is meaningless.
-- **Button copy names the job, not the mechanism.** "Set up dose", "Complete dose". Never "take an
-  image", never "needs image".
+- **Button copy names the job and the thing it acts on.** "Take Reference Images", "Enter
+  Manually", "Select Prescriptions File", "Photograph the bottle". Never "take an image", never
+  "needs image", and never a bare "Take the photo", which names no object (user, 2026-12-04).
+- **There is no "dosage cannot be verified" control.** Out of scope for this version (user,
+  2026-12-04). It was the walkthrough's way of saying a medicine's dose can never be checked, and
+  it turned the check off for that medicine from inside the walkthrough. A medicine that cannot
+  be photographed usefully is instead dragged into the no-image group on the dose times screen,
+  which is the same decision in the place that already owns it. Worth knowing: a dose containing
+  a medicine with no reference photograph does not sound (section 3), so that drag is what makes
+  it sound again.
 - **Retaking replaces.** A refill that looks different is the reason to retake, so the old photos
   are wrong rather than extra.
 - **The pill count question is optional** and reads "Skip for now", not "I don't know". A skipped
@@ -964,22 +1577,34 @@ matters for about half an hour a day.
 
 | When | What it does |
 | --- | --- |
-| The alarm fires | Read which Wi-Fi network the phone is on. On the home network, the alarm behaves normally and Take at home is not offered. Not on it, and Take at home is. |
+| The alarm fires | Read which Wi-Fi network the phone is on. On the home network, the alarm behaves normally and "When I get home" is not offered. Not on it, and it is. |
 | While a dose is held for home | A network callback fires the moment the phone joins a network, which is the fast path and costs nothing because the radio is already on. A **15 minute timed check** is the backstop for a callback that was missed or never registered. |
 
 Both are a read of the connection the phone already has. No scan, no location fix, no coordinate.
 
-- **Home is matched by router ID**, not network name, so a neighbour's identically named network
-  does not count.
+- **Home is matched by a fingerprint of the connection**, not by the network's name: the
+  gateway, the DHCP server, the DNS servers and the search domain, which are what the connection
+  exposes to any app. The name and the router's address are location data as far as Android is
+  concerned, and reading them cost `ACCESS_FINE_LOCATION` and `ACCESS_BACKGROUND_LOCATION`, for a
+  medication reminder. **Those permissions are gone and the app has none.** The trade is stated
+  rather than discovered: a BSSID is unique to one router and a fingerprint is not, so two
+  networks with identical gateway, DHCP server and DNS would match each other. Matching one means
+  being joined to it, which means having its password.
 - **No coordinates are read or stored.** Latitude, longitude and the radius existed only to draw a
   circle for the geofence to watch. Keeping someone's address for no purpose would be worse than
   pointless. The home screen says as much in those terms: "Dosed reads which Wi-Fi network the
   phone is on, and uses that alone to tell when you are home. No location data is read or kept."
-- **Home can be changed by hand at any time, to the network the phone is on now.** The home screen
-  asks "Are you travelling?", names the network it can see, and offers **Set this as home**. There
-  is one home at a time, so a new one replaces the old and the screen says which. Today carries the
-  same offer as a row, because away from home is exactly when it is wanted and the menu is two taps
-  further off.
+- **Home can be changed by hand at any time.** The home screen asks which network you are on at
+  home, and offers it by name: **In range now** with the one the phone is on at the top, **Used
+  before** for somewhere you go back to, and **Add a network by name** for a hidden one, which
+  never appears in a scan and so has to be typed. There is one home at a time, so a new one
+  replaces the old and the screen says which. Today carries the same offer as a row, because away
+  from home is exactly when it is wanted and the menu is two taps further off.
+- **The question is "are you home now", not "which network is home".** The app cannot list
+  networks by name without the location permissions it no longer has, so it does not pretend to:
+  the person taps one button while standing in the house, and the connection they are on becomes
+  home. Travelling is the same gesture, which is why there is no trip state and no expiry.
+  Nothing on the screen says "BSSID", "SSID", "gateway" or "access point".
 - **That is not travel mode coming back.** No distance trigger, no calendar, no trip state, no
   expiry: one network, replaced when the person says so. The cut at the end of this section
   stands.
@@ -992,11 +1617,24 @@ Both are a read of the connection the phone already has. No scan, no location fi
 - **The missed cutoff still applies, unchanged.** A dose held for home closes at the same cutoff as
   any other, and there is no separate hard deadline. One concept, not two. Because the cutoff is
   measured back from the next dose, a held dose already gets as long as the schedule allows.
-- **If no home is set, Take at home is hidden.** Take now and Delay still work.
+- **If no home is set, "When I get home" is hidden.** Take now and the delay still work.
+- **Opening the app ends a hold.** Somebody holding the phone with a dose waiting is somebody who
+  can take it, so the waiting stops and the alarm sounds now rather than after the arrival offset.
+  **It does not close the dose.** A hold is a delay with a condition instead of a timer, so what
+  ends is the waiting and nothing else; clearing is still I DOSED and putting it off again is
+  still the delay (user, 2026-12-04). This replaces the **I am home** button, which was one tap
+  for what opening the app already says.
+- **There is no Forget.** "Make this network home instead" is on the same screen and `setHome`
+  clears the stored row before it writes, so a button whose only distinct effect was to leave no
+  home at all earned nothing (user, 2026-12-04). The cost is that the hold-until-home behaviour
+  cannot be switched off once a home is set; if that is wanted it belongs in Settings as a
+  toggle, not as a Forget button.
+- **Arrival never closes anything.** It clears the waiting flag and sets the next alarm. The dose
+  closes at its cutoff or when the person closes it, and at no other time.
 - `HomeMonitorService` runs only while a dose is actually held for home, hosts the callback (an
   unhosted callback dies when the process is frozen), and stops itself the moment nothing is
   waiting. The timed check cancels itself the first time it finds nothing waiting.
-- Home Wi-Fi and router ID never leave the phone. No text ever carries anything about location.
+- The home fingerprint never leaves the phone. No text ever carries anything about location.
 
 ### When Wi-Fi is off
 
@@ -1032,7 +1670,7 @@ Where the app says it:
   `setOnlyAlertOnce`, so the 15 minute check can keep calling it without it sounding more than
   once, and it is cancelled when Wi-Fi comes back or the hold ends.
 - **Not at the dose alarm.** Someone whose alarm is going off does not need to be told about their
-  network settings. With Wi-Fi off, Take at home is simply not offered and the alarm behaves as an
+  network settings. With Wi-Fi off, "When I get home" is simply not offered and the alarm behaves as an
   ordinary one, which is the right default: never offer a hold that cannot be released.
 
 **What is still given up.** If the prompt is ignored, arrival is never detected. The consequences
@@ -1129,7 +1767,7 @@ Two numbers per medicine, because a bottle and a pill box are different places:
 | **Box** | How much of the total is currently out in the organizer. |
 | Bottle stock | Derived: total less box. This is what a reorder is judged against. |
 
-- **The total comes down at the dose**, on Taken and on Cleared by hand, never on Missed.
+- **The total comes down at the dose**, on Taken and on a manual review, never on Missed.
 - **Filling the box moves, it does not consume.** The total is unchanged and the box goes up, so
   bottle stock falls.
 - **Reorder when bottle stock reaches the threshold**, default 20 units, overridable per medicine
@@ -1155,11 +1793,10 @@ so that the app is correct without anyone opening this screen.
 | Setting | Default | Range | Notes |
 | --- | --- | --- | --- |
 | Alert delay / repeat | 10 min | 10 to 60 min, 5 min steps | 10 is a hard floor: Doze throttles exact alarms to about one per nine minutes |
-| Missed lead before the next dose | 4 h | 1 to 12 h | Section 3. Under this gap, three quarters of the gap is used instead |
-| Minimum live window | 15 min | 5 to 120 min | The floor a dose always gets, however close the next one is |
-| Early window cap | 60 min | 0 to 240 min | A quarter of the gap, up to this |
+| Dose window | 4 h either side | 1 to 12 h | Section 3. The only thing that decides whether a dose can be taken. Two dose times closer than twice this overlap, which is warned about and allowed |
+| Split the day automatically | on | on/off | Two doses, twelve hours apart, with the times not set by hand. Turning it on reshapes the day and moves nothing out of a dose; a schedule that says otherwise turns it off, because an import that found three dose times has found three dose times |
 | Home reminder offset | 5 min | 0 to 60 min | After rejoining the home network |
-| Held dose re-alarm | 4 h | 1 to 12 h | How often a dose held by Take at home sounds again while still away |
+| Held dose re-alarm | 4 h | 1 to 12 h | How often a dose held by "When I get home" sounds again while still away |
 | Away alert to the caregiver | 8 h | 1 to 24 h | How long a held dose goes untaken before the caregiver is told |
 | Home network check | 15 min | 5 to 60 min | How often the Wi-Fi network is read while a dose waits for home |
 | Auto capture hold | 1 s | 0.2 to 5 s | How long the pills must be steady before the camera fires |
@@ -1192,28 +1829,110 @@ cosine distance by feel.
 
 ## 14. Setup
 
+### How it looks
+
+The screens were drawn before they were built, and these are the rules that came out of that.
+
+- **The page follows the phone.** White in the light theme, near-black in the dark one. No dynamic
+  colour: a wallpaper-derived palette would pull the app away from its own icon and splash, and it
+  would take the contrast out of the app's hands, which it cannot afford.
+- **Indigo is the one brand colour**, and it is the icon's own. The dose card is indigo with white
+  on it in **both** themes, because it is the one thing on Today that has to look the same whatever
+  the phone is set to.
+- **Nothing is smaller than 14sp**, and body text is 15sp and up. Somebody reading this screen may
+  not see small or low-contrast text at all, and a reminder that cannot be read is a dose that gets
+  guessed at. Greys are dark enough to read on white, not decorative.
+- **Hit targets are 48dp or more.** The minus and plus either side of a number included.
+- **Dose, Dosed.** A dose time is written "9:00 PM Dose" so a time of day cannot be read as a
+  length, and a length is written "in 3:42" or "3:42 remaining" so it cannot be read as a clock
+  time. The two never appear on a card without those words.
+- **Today's card has three states in one place, at one size**: a dose that can be taken ("Dose
+  Now", with "Take by 1:00 AM, 3:42 remaining" and the button), a dose that cannot be taken yet
+  ("Next Dose", "9:00 PM Dose in 3:42", "Can be taken from 5:00 PM", and no button), and no dose
+  times at all. **Dose Now is a state, not a control**: no fill, no border, nothing to press.
+- **Every banner carries its own fix.** A revoked permission reported without a way to grant it is
+  worse than no report: it tells somebody their app is broken and leaves them there. Where Android
+  has stopped asking, the fix becomes the app's own page in Settings, which always works.
+- **The camera is black whatever the theme says**, with no panels, no cards and no decoration. The
+  photograph is the screen, and the only words on it are the ones that have to be read while
+  holding pills. It says what it is set to: **AUTO** flash, because the commonest reason the check
+  cannot find the pills is not enough light, and **CLOSE**, focus and exposure pinned to the middle
+  of the frame, which is where a handful of pills is.
+- **A photograph that failed is not a failed check.** A failed check is about the pills and has a
+  correction to try; a capture that failed is about the phone, and the only useful offers are
+  another go and the way out. They are separate screens on purpose, and the dose can be cleared
+  from either.
+
+
 **One continuous wizard.** Every step runs inside setup rather than sending the user out to
 another screen and expecting them back. That round trip is what made rotation restart the flow.
 
-1. **Add your medications.** One step that says what is about to happen and offers the import,
+1. **DOSED: what it is, then the permissions.** They were last, three steps after the
+   walkthrough that photographs every pill, so on a fresh install the camera was guaranteed to be
+   denied at the moment that screen asked for it, and the app died on the spot (crash,
+   2026-12-03). **The icon is on that screen**, above the words, so the app named in the
+   system's dialog is something already in front of you.
+
+   **The whole screen is the icon, the words, and one button.** It used to open the dialogs by
+   itself, report each refusal in a banner underneath, and carry a line explaining that it did
+   so; **Next** sat below all of that and led on whatever had been answered. Three of those four
+   things were text to read before the app had done anything, and somebody who needs this app may
+   have trouble with text they do not need (user, 2026-12-04). So:
+
+   - **The permissions are required.** Somebody who refuses them does not want this app, so there
+     is nothing to report and nothing to word carefully: the button asks again.
+   - **It asks on a tap, not on its own.** The tap is what says the screen has been read, and
+     Android only shows the dialog twice.
+   - **Granting it is the way on.** The button reads **Grant Permissions**, and the moment
+     nothing is missing the medicines step opens by itself. There is no Next to find.
+   - **Once Android has stopped asking**, which it does after two refusals, the same button
+     becomes **Open Settings**, which is the only route left.
+   - The lock-screen alarm and the exact-alarm grant are special access rather than runtime
+     permissions, so no dialog asks for them and they do not stand between anybody and their
+     medication list. Today reports those two, with the system page that grants each.
+
+   **It opens on what the app is for, not on how it works.** The old copy opened on the mechanism
+   and somebody reading it still did not know what they had installed (user, 2026-12-04). The
+   words are:
+
+   > DOSED is an AI enabled medication reminder. It uses your phone's camera to verify you have
+   > dosed correctly. To do that it needs permission to use a few of your phone's features.
+   >
+   > DOSED is not a secure app and does not comply with HIPAA. If you feel your medication list
+   > should be secured, do not use DOSED.
+
+   The second paragraph is body text at full weight, not a greyed footnote. Somebody whose
+   medication list must not be readable needs to know that before they type it in.
+
+   **DOSED is upper case everywhere, with no exceptions** (user, 2026-12-04). The launcher
+   label, the build badge, the confirmation screen's **You DOSED**, and the verb about the person
+   as well: "DOSED late" on Today, in History and on the pill box, "4 DOSED" in its summary. The
+   earlier rule kept the verb in sentence case on the grounds that it was about the person rather
+   than the app. It is one word to read either way, and two spellings of it are a reason to
+   wonder which is meant.
+2. **Caregiver**: their name and their mobile number, and nothing else. The step is titled
+   **Caregiver** and the button says **Next**. Everything about who gets told is configured here
+   and nowhere else during setup. It is editable afterwards in Settings, and the data model holds
+   a list even though setup asks for one, so adding a second later is not a schema change. There
+   is a column for an email address and no screen asks for one: messages go by text (section 6).
+   The person's own name is not asked for here either (section 6).
+
+   **It is second, before the medicines** (user, 2026-12-04). It was fifth, after the walkthrough
+   that photographs every pill, which is the longest step in setup by a distance. Somebody who
+   stopped partway through had an app that alarmed and checked and told nobody, and the caregiver
+   is the only thing that turns a missed dose into somebody finding out. It is two fields.
+3. **Add your medications.** One step that says what is about to happen and offers the import,
    with photographing a bottle and typing one in as the fallbacks behind it. **The file picker
    does not open by itself**: landing in a system file dialog with no idea why is worse than a
    sentence of context. This is also the only place in setup where more than one way in is shown,
    because the fallbacks have to be discoverable.
-2. Review and correct what was imported, each row against the imported line shown with it.
-3. Supplements and over the counter items.
-4. Dose times, with drag to reschedule.
-5. Reference photos, walked through one medicine at a time.
-6. **Caregiver**: name, mobile number, and an optional email, plus the name to put on the
-   messages, which is the person's own and is asked here because this is the only step that needs
-   it (section 6). Everything about who gets told is
-   configured here, and nowhere else during setup. It is editable afterwards in Settings, and the
-   data model holds a list even though setup asks for one, so adding a second later is not a
-   schema change.
-7. Home, optional.
-8. Alarm sound.
-9. Anything still missing: permissions sweep.
-10. **Get Dosed**, the last button of the wizard.
+4. Dose times, with drag to reschedule, which is also where a medicine or supplement is added by
+   hand: photograph the bottle, or type it, and say how many are taken.
+5. Reference photos, walked through one medicine at a time, opening on what they are for.
+6. Home, optional.
+
+Anything still missing is reported on Today, where the permission banners live, rather than in a
+sweep at the end of setup.
 
 - **No step exists only to be acknowledged.** No welcome screen, no "setup complete" screen, no
   step whose single button is Next. A step earns its place by asking for something or showing
@@ -1232,14 +1951,24 @@ another screen and expecting them back. That round trip is what made rotation re
 
 ## 15. Data model
 
-Room, schema **version 1**. This is a new app with no existing install, so there is no migration
-history to carry and no column that exists only because something used to need it. Write the
-shape below directly.
+Room, schema **version 3**. Version 1 was the shape below written directly, with no migration
+history to carry. Version 2 added a table of known networks. Version 3 drops that table and
+rebuilds `places` around the connection fingerprint, because the network name and router address
+it used to hold were the things that cost the location permissions.
+
+Both are real migrations, and neither touches a medicine, a reference photograph or the log. The
+one thing version 3 discards is the recorded home itself: a home stored as a name cannot be turned
+into a fingerprint without standing in the house, so the row goes and the Home screen asks once
+more. That is one tap, where a silently wrong home is a dose that never sounds again.
+
+**There is no destructive fallback and there must never be one.** From the first real install
+onwards, the rows it would drop are somebody's medicines and their reference photographs, and
+re-taking those means photographing every pill on both faces again.
 
 | Table | Holds | Notes |
 | --- | --- | --- |
-| `medications` | Name, strength, form, active | Plus the prescription detail kept verbatim: prescriber, directions, written date, day supply, refills, valid-until, and the imported source line (section 7). And **`requiresImage`** (boolean, default true), which decides whether the check expects it (sections 5 and 8). |
-| `med_references` | The reference photographs | One row per photo, with which face it is (section 9). |
+| `medications` | Name, strength, form, active | Plus the prescription detail kept verbatim: prescriber, directions, written date, day supply, refills, valid-until, and the imported source line (section 7). And **`requiresImage`** (boolean, default true), which decides whether the check expects it (sections 5 and 8). Plus the course: **`courseDays`** as the directions stated it, **`courseStartedEpochDay`** set by its first dose, and **`refillsByEpochDay`**, which is said in advance and stops nothing (section 8). |
+| `med_references` | The reference photographs | One row per photo: which face, which shape, and the pill's width and length in millimetres where a card was in the frame (sections 5 and 9). Unique per medicine, shape and face, so retaking replaces and a second shape does not. |
 | `lookalike_pairs` | Medicine pairs the matcher cannot separate | Checked by combined count and stated once on the medicine (section 5). |
 | `dose_slots` | A dose time: name, time of day, days of week | |
 | `dose_slot_items` | Which medicines, and how many of each | "1 then 2" lives here, never averaged (section 8). |
@@ -1247,7 +1976,7 @@ shape below directly.
 | `dose_lines` | Per-medicine detail for one event | What was expected, what was matched. |
 | `alarm_state` | The live state of a dose in flight | Delays, retakes, waiting-for-home, next alarm, missed cutoff. **Deleted when the dose closes**, and never copied into the log, which is why the log has no column for any of it. |
 | `dose_signatures` | The learned normal handful per dose time | Running mean and variance, so no past photo or feature vector is retained (section 5). |
-| `places` | Home | Label, Wi-Fi name, router ID. **No coordinates and no Bluetooth address** (section 10): there is no geofence, and a paired-device signal was in the original PDF but was never built, never permissioned, and is not wanted. |
+| `places` | Home | Label and the connection fingerprint. **No coordinates, no Bluetooth address and no network name** (section 10): there is no geofence, and the name was dropped with the location permissions. |
 | `organizer`, `organizer_compartments` | The pill box layout and its fill state | Section 11. |
 | `caregivers` | Name, mobile number, optional email, which alerts they get | Section 6. |
 | `outbound_messages` | The outbox, so a failed send retries instead of vanishing | Section 6. |
@@ -1276,7 +2005,7 @@ and expensive to retrofit later.
 | **The late text, the taken-late follow-up** | Section 6. |
 | **"Dose photos are never stored" as an invariant** | Section 4. |
 | **Gemini Nano second opinion** | The Moto G 2026 does not have it. The ML Kit GenAI Prompt API is Pixel 10 and Galaxy S26 class hardware. |
-| **Import review checkboxes** | Section 7. |
+| **Import review screen** | Section 7. Gone: an import lands on the dose times. |
 | **Proof, evidence, verification and chain of custody language** | Section 1. |
 
 ---
@@ -1292,13 +2021,11 @@ understand and a thing that can be revoked later and break a dose silently.
 | `POST_NOTIFICATIONS` | The alarm. |
 | `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` | Dose times. `USE_EXACT_ALARM` is granted on install for a sideload. |
 | `RECEIVE_BOOT_COMPLETED` | Rebuild alarms after a reboot. |
-| `VIBRATE`, `WAKE_LOCK` | The alarm. |
 | `USE_FULL_SCREEN_INTENT` | Lock screen alarm. |
-| `ACCESS_NOTIFICATION_POLICY` | Override Do Not Disturb. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Samsung and Xiaomi kill background apps aggressively; Motorola is better but not safe. |
 | `SEND_SMS` | Caregiver texts and the MMS image. The worst permission to have silently denied, because then a missed dose produces silence. Audit it at every launch. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | The second opinion on a failed check (section 5), and nothing else. Not used by any dose that passes. |
-| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, `ACCESS_WIFI_STATE` | Reading **which Wi-Fi network the phone is on**, which Android gates behind location permission. No coordinate is ever read or stored and there is no geofence. The background flavour is needed because the check runs from an alarm with the app closed. Asked when home is set, not at first launch. |
+| `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Recognising the network the phone is on, by what the connection exposes about itself, and reading whether the radio is on. Both are granted on install and neither is a location permission. **The app holds no location permission of any kind** (section 10). |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | `HomeMonitorService`, only while a dose is held for home. |
 
 **Dropped:** `REQUEST_INSTALL_PACKAGES`, with the self updater. That is the only one.
@@ -1314,6 +2041,18 @@ silence indistinguishable from a dose taken on time. Run that audit before every
 on the phone.
 
 ---
+
+
+**Three were dropped on 2026-11-30 because nothing used them**, which is the same audit finding
+the previous build was taken apart for. `VIBRATE` is for the Vibrator API; the alarm vibrates
+because its channel says to, and the system performs that. `WAKE_LOCK` is for holding the CPU
+awake; the alarm path never does, since an exact alarm wakes the phone itself and the camera
+keeps the screen on with a window flag. `ACCESS_NOTIFICATION_POLICY` is for changing Do Not
+Disturb, which the app never does: the channel is an alarm channel and the system decides what
+that gets through.
+
+The rule this restates: **a permission goes in the manifest when code needs it, and comes out the
+moment that code does.**
 
 ## 18. Building it
 
@@ -1345,7 +2084,10 @@ rules are different enough that porting it wholesale would import the old verdic
 - Package `com.dosed`, which the old constraint no longer blocks: it was kept as `com.pillcheck`
   only because renaming meant a fresh install, and a fresh install is now the plan.
 - Kotlin, Jetpack Compose, Material 3. Min SDK 29, target current.
-- Room at schema version 1 (section 15). CameraX. DataStore. WorkManager. AlarmManager with exact
+- Room at schema version 6, with a real migration for every step and no destructive fallback
+  (section 15). The upgrade to 6 is the first that does more than add columns, because the unique
+  index on `med_references` had to be rebuilt, and it is the first with a staged-database
+  migration test. CameraX. DataStore. WorkManager. AlarmManager with exact
   alarms. ML Kit text recognition for bottle labels. PDFBox-Android for the import.
 - Hand-rolled dependency graph, as the old one had: alarm receivers, a foreground service and a
   worker all need the same singletons from outside any activity, and twenty lines of `by lazy` on
@@ -1362,7 +2104,7 @@ at the end.
 
 - **Scaffold**: project, dependency graph, navigation, Room at version 1, the per-ABI split, and the
   tag on the icon and label (section 19).
-- **Import**: the parser carried over, PDF text extraction, bottle-label OCR, and the review screen
+- **Import**: the parser carried over, PDF text extraction, bottle-label OCR, and the dose times
   that edits what came back. Scoped to the medication list section only (section 7).
 - **Medicines and the schedule**: the medicine detail screen, all dose times on one screen with
   drag between them and between the two contents groups, as-needed, lapsed courses (sections 7, 8).
@@ -1381,7 +2123,7 @@ at the end.
 - **Settings**: every value in section 13, with its default and its range.
 - **History and export**: the day log, CSV and PDF, override photos at their retention (section 12).
 - **The organizer check**: section 11.
-- **Setup**: one continuous wizard, portrait, rotation-safe, permissions asked at the step that
+- **Setup**: one continuous wizard, portrait, rotation-safe, permissions asked first and at the step that
   needs them (section 14).
 
 **Dependencies.** The MMS spike (section 6) decides whether a text can carry the image at all, so

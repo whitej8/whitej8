@@ -19,7 +19,18 @@ plugins {
  * label, and, after `python tools/make_launcher_icons.py bcNNN`, the badge on the icon. Dosed is
  * sideloaded, so the icon and the label are the only places the build is visible on the phone.
  */
-val buildCandidate = "bc005"
+val buildCandidate = "bc013"
+
+/**
+ * What this candidate is being called.
+ *
+ * The release candidate is a name, not a number: `versionCode` comes from the build-candidate
+ * tag above and may never go backwards, so a literal `rc001` would be version code 1 and
+ * Android would refuse to install it over what is already on the phone. The only way past
+ * that refusal is an uninstall, which deletes the medicines and every reference photograph,
+ * so the tag keeps climbing and the candidate is named here instead.
+ */
+val releaseCandidate = "RC001"
 
 android {
     namespace = "com.dosed"
@@ -31,12 +42,15 @@ android {
         targetSdk = 35
         versionCode = buildCandidate.filter(Char::isDigit).toInt()
         versionName = "0.1.0"
-        versionNameSuffix = "-$buildCandidate"
+        versionNameSuffix = "-$releaseCandidate-$buildCandidate"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Shown under the icon in the launcher, and in Settings.
-        resValue("string", "app_label", "Dosed $buildCandidate")
-        resValue("string", "build_tag", buildCandidate)
+        // Shown under the icon in the launcher, in Settings, and in every permission dialog
+        // Android puts the app's name in. It names the **build**, not the release candidate:
+        // "Dosed RC001" was on screen while bc006 was the thing being tested, which tells you
+        // nothing about which build you are holding (user, 2026-12-03).
+        resValue("string", "app_label", "DOSED $buildCandidate")
+        resValue("string", "build_tag", "$releaseCandidate ($buildCandidate)")
     }
 
     // MediaPipe ships ~42 MB of native libraries across four CPU architectures, and a sideloaded

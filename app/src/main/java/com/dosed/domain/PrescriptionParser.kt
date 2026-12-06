@@ -74,6 +74,15 @@ object PrescriptionParser {
         val prescribedOn: LocalDate? = null,
         /** How many days the dispensed quantity covers. */
         val daySupply: Int? = null,
+        /**
+         * The number of days the directions say to take it for: "for 10 days".
+         *
+         * Only when the directions say so in words. Most medicines do not end, and the ones
+         * that do state it explicitly; a day supply is how much was dispensed, not how long the
+         * course runs, and deriving a course from it would end a chronic medicine (user,
+         * 2026-12-02).
+         */
+        val courseDays: Int? = null,
         /** Refills still available, which multiply the supply. */
         val refills: Int? = null,
         /** The date those refills lapse: in the future, this prescription is live. */
@@ -95,7 +104,14 @@ object PrescriptionParser {
             expiredOn?.let { return it.isBefore(today) }
             // Refills that have not lapsed yet say outright that this is still live, and they
             // outrank any arithmetic about when the last bottle ran out.
-            refillsUntil?.let { return it.isBefore(today) }
+            //
+            // A refill date that HAS lapsed says nothing either way, so it falls through to the
+            // arithmetic below rather than ending the course. "3 refills before December 1,
+            // 2026" is the date the pharmacy stops filling it without a new authorisation, not
+            // a date the medicine stops being taken, and reading it as an end date switched off
+            // every chronic medicine in a real export the day after it passed (user,
+            // 2026-12-02).
+            refillsUntil?.let { if (!it.isBefore(today)) return false }
             val written = prescribedOn ?: return false
             val supply = daySupply ?: return false
             val bottles = (refills ?: 0) + 1
@@ -106,13 +122,22 @@ object PrescriptionParser {
         /**
          * The date this prescription stops being valid, when the document states one outright.
          *
-         * Only an explicit expiry or a refills-lapse date counts. Supply arithmetic is
-         * deliberately excluded: a chronic medicine is routinely dispensed thirty days at a
+         * Only "Prescription expired on ..." counts. Two other dates are deliberately excluded:
+         *
+         * Supply arithmetic, because a chronic medicine is routinely dispensed thirty days at a
          * time and renewed without the export ever saying so, and a computed date would
-         * silently switch its reminders off. A date that is wrong in that direction is a
-         * missed dose, so nothing but a stated one is allowed to stop a reminder.
+         * silently switch its reminders off.
+         *
+         * A refills-lapse date, because it is about the pharmacy rather than the medicine. "3
+         * refills before December 1, 2026" means the last repeat has to be collected by then,
+         * not that the medicine is finished on it: an export carries that line under every
+         * medicine printed below it, so reading it as an end date ended the whole list at once
+         * on 2 December 2026, which is exactly the silent stop this guards against.
+         *
+         * A date that is wrong in that direction is a missed dose, so nothing but a stated
+         * expiry is allowed to stop a reminder.
          */
-        fun endsOn(): LocalDate? = expiredOn ?: refillsUntil
+        fun endsOn(): LocalDate? = expiredOn
 
         /** Why it was treated as finished, for the line shown beside it. */
         fun finishedReason(today: LocalDate): String? {
@@ -160,6 +185,24 @@ object PrescriptionParser {
     /** "Prescribed December 1, 2025" -- when it was written. */
     private val PRESCRIBED_ON = Regex(
         """\bprescribed\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * "for 10 days", "for the next 5 days", "x 7 days" -- the directions stating a course.
+     *
+     * This is the only thing that gives a medicine an end, so it is deliberately literal. An
+     * export's dispensing block says nothing about it: "Day supply 90" is the size of the
+     * bottle.
+     */
+    private val COURSE_DAYS = Regex(
+        """\bfor\s+(?:the\s+next\s+)?(\d{1,3})\s+(?:more\s+)?days?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The same thing written as a multiplier: "x 7 days", "x7d". */
+    private val COURSE_TIMES = Regex(
+        """\bx\s*(\d{1,3})\s*(?:days?|d)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -291,9 +334,72 @@ object PrescriptionParser {
     private const val LOOKAHEAD = 4
 
     /**
-     * @param text everything extracted from the document, in reading order
+     * How far ABOVE a name to look for its directions.
+     *
+     * Some chain labels print the sig at the top, in the largest type, with the drug name under
+     * it: "TAKE 1 TABLET TWICE DAILY" and then "LEVETIRACETAM 1,000 MG". Looking only downwards
+     * read that as a medicine with no frequency at all, which imports as as-needed, which is a
+     * dosing error rather than a cosmetic one (user, 2026-12-04).
+     *
+     * Shorter than [LOOKAHEAD], because a directions line far above a name is more likely to
+     * belong to the medicine above it than to this one.
      */
-    fun parse(text: String): Result {
+    private const val LOOKBEHIND = 2
+
+    /**
+     * A line that is nothing but a strength, possibly with a form word: "150 mg", "1,000 mg
+     * tablet", "400mg capsule".
+     *
+     * Labels wrap. A narrow bottle label puts the name on one line and the strength on the next,
+     * and because a strength is what marks a line as a medicine at all, both halves were being
+     * skipped and the medicine vanished without a warning (user, 2026-12-04).
+     */
+    private val STRENGTH_ONLY = Regex(
+        """^\s*(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*""" +
+            """(?:mcg|micrograms?|milligrams?|mg|grams?|g|mls?|iu|units?|%)""" +
+            """(?:\s+(?:tablets?|capsules?|caplets?|tabs?|caps?|pills?|softgels?|gummies|""" +
+            """lozenges?|patch(?:es)?|drops?|solution|suspension|syrup|cream|ointment|""" +
+            """gel|inhaler|spray|injection))?""" +
+            """(?:\s*\([^)]*\))?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Enough letters to be a drug name, and nothing that marks it as something else. */
+    private fun looksLikeAName(line: String): Boolean =
+        line.count { it.isLetter() } >= 3 &&
+            line.length <= 60 &&
+            !DIRECTIVE.containsMatchIn(line) &&
+            !NOISE.containsMatchIn(line) &&
+            STRENGTH.find(line) == null
+
+    /**
+     * A name line and the strength line under it, joined into the one line the rest of the
+     * parser expects. The joined line is what is kept as the source line, so what they check
+     * against the label is both halves.
+     */
+    private fun joinWrappedStrengths(lines: List<String>): List<String> {
+        val joined = mutableListOf<String>()
+        var index = 0
+        while (index < lines.size) {
+            val line = lines[index]
+            val next = lines.getOrNull(index + 1)
+            if (next != null && looksLikeAName(line) && STRENGTH_ONLY.matches(next)) {
+                joined += "$line $next"
+                index += 2
+            } else {
+                joined += line
+                index += 1
+            }
+        }
+        return joined
+    }
+
+    /**
+     * @param text everything extracted from the document, in reading order
+     * @param today the day to judge a prescription against; injectable so that what gets
+     *   dropped is a tested rule rather than a function of the clock on the day the suite runs
+     */
+    fun parse(text: String, today: LocalDate = LocalDate.now()): Result {
         val warnings = mutableListOf<String>()
         if (text.isBlank()) {
             return Result(
@@ -305,8 +411,15 @@ object PrescriptionParser {
             )
         }
 
-        val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+        val lines = joinWrappedStrengths(
+            text.lines().map { it.trim() }.filter { it.isNotBlank() },
+        )
         val medicines = mutableListOf<ParsedMedicine>()
+
+        // Which lines have already been read as some medicine's directions. One sig belongs to
+        // one medicine: without this, a directions line between two names would be read as the
+        // directions of both, and one of the two would get the wrong dose.
+        val spokenFor = mutableSetOf<Int>()
 
         for ((index, line) in lines.withIndex()) {
             if (NOISE.containsMatchIn(line)) continue
@@ -316,10 +429,33 @@ object PrescriptionParser {
             // Directions sit below the drug name, but not always on the very next line. Look
             // ahead a few lines for one that actually starts with a direction verb, stopping at
             // the next medicine so one medicine's directions are never read as another's.
-            val directions = (1..LOOKAHEAD)
-                .mapNotNull { lines.getOrNull(index + it) }
-                .takeWhile { DIRECTIVE.containsMatchIn(it) || STRENGTH.find(it) == null }
-                .firstOrNull { DIRECTIVE.containsMatchIn(it) }
+            var directionsAt: Int? = null
+            for (step in 1..LOOKAHEAD) {
+                val at = index + step
+                val candidate = lines.getOrNull(at) ?: break
+                val isDirective = DIRECTIVE.containsMatchIn(candidate)
+                if (!isDirective && STRENGTH.find(candidate) != null) break
+                if (isDirective && at !in spokenFor) {
+                    directionsAt = at
+                    break
+                }
+            }
+            // Nothing below: the sig may be printed above the name instead. Stop at the medicine
+            // above, whose directions these would be.
+            if (directionsAt == null) {
+                for (step in 1..LOOKBEHIND) {
+                    val at = index - step
+                    if (at < 0) break
+                    val candidate = lines[at]
+                    if (isMedicineLine(candidate)) break
+                    if (DIRECTIVE.containsMatchIn(candidate) && at !in spokenFor) {
+                        directionsAt = at
+                        break
+                    }
+                }
+            }
+            directionsAt?.let { spokenFor += it }
+            val directions = directionsAt?.let { lines[it] }
             val context = if (directions == null) line else "$line $directions"
 
             // Everything down to the next medicine belongs to this one: the dispensing block
@@ -333,11 +469,12 @@ object PrescriptionParser {
             medicines += parseLine(line, context, block, directions, strength) ?: continue
         }
 
-        // A finished prescription is history, not a medicine to be reminded about. Dropping it
-        // here keeps it out of the list entirely rather than importing it switched off.
-        val today = LocalDate.now()
-        val current = medicines.filterNot { it.looksFinished(today) }
-        val dropped = medicines.size - current.size
+        // An expired prescription is history, not a medicine to be reminded about. Dropping it
+        // here keeps it out of the list entirely rather than importing it switched off, and it
+        // goes quietly: the review screen lists what is being imported and nothing else.
+        val expired = medicines.filter { it.endsOn()?.isBefore(today) == true }
+        val stale = medicines.filter { it !in expired && it.looksFinished(today) }
+        val current = medicines.filterNot { it in expired || it in stale }
 
         val deduplicated = current
             .distinctBy { it.name.lowercase() to it.strength.lowercase() }
@@ -346,9 +483,9 @@ object PrescriptionParser {
             warnings += "No medicines were recognised. Check it is a prescription or a pharmacy " +
                 "label, or add them by hand."
         }
-        if (dropped > 0) {
-            warnings += "$dropped expired ${if (dropped == 1) "prescription was" else "prescriptions were"} left out."
-        }
+        // Nothing is said about either list. An expired prescription is not a medicine, so it
+        // is skipped the way a blank line is skipped, and the review screen shows only what is
+        // being imported (user, 2026-11-29).
         if (deduplicated.any { it.confidence == Confidence.LOW }) {
             warnings += "Some lines were only partly understood. Check every one against the " +
                 "label before saving."
@@ -459,6 +596,8 @@ object PrescriptionParser {
             expiredOn = dateIn(EXPIRED_ON, block),
             prescribedOn = dateIn(PRESCRIBED_ON, block),
             daySupply = DAY_SUPPLY.find(block)?.groupValues?.get(1)?.toIntOrNull(),
+            // Read from the directions, never from the dispensing block below them.
+            courseDays = courseDaysIn(context),
             refills = REFILLS_BEFORE.find(block)?.groupValues?.get(1)?.toIntOrNull(),
             refillsUntil = REFILLS_BEFORE.find(block)?.groupValues?.get(2)
                 ?.replace(",", "")
@@ -466,6 +605,20 @@ object PrescriptionParser {
             prescriber = prescriberIn(block),
             instructions = directions?.trim()?.takeIf { it.isNotBlank() },
         )
+    }
+
+    /**
+     * The course length the directions state, if they state one at all.
+     *
+     * Bounded at a year: a three-digit number of days that is not a course is a misread, and a
+     * misread course would stop a medicine. Out of range reads as no course stated, which is the
+     * answer that keeps reminding.
+     */
+    private fun courseDaysIn(context: String): Int? {
+        val stated = COURSE_DAYS.find(context)?.groupValues?.get(1)
+            ?: COURSE_TIMES.find(context)?.groupValues?.get(1)
+            ?: return null
+        return stated.toIntOrNull()?.takeIf { it in 1..365 }
     }
 
     /** The name after "approved by" and friends, tidied of the punctuation around it. */

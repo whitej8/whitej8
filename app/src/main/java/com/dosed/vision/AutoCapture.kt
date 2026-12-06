@@ -5,23 +5,47 @@ import kotlin.math.abs
 /**
  * When the camera takes the photo by itself.
  *
- * No shutter tap and no confirm step: the pills are in frame, in focus and steady for about a
- * second, and it fires (SPEC.md section 5).
+ * No shutter tap and no confirm step: the pills are in frame, in focus and steady, and it fires
+ * (SPEC.md section 5).
+ *
+ * **Steady for as little time as it can be.** A second is not a realistic thing to ask of
+ * somebody holding a phone over a pill (user, 2026-12-05), and most of what that second was
+ * buying is already bought elsewhere: the frame is only offered here once the segmenter has
+ * found the reference and the pills in it, which a smeared frame does not allow, and the
+ * anchor test below rejects a frame taken mid-swing on its own, with no waiting at all. So the
+ * hold is two frames' worth and the rest is left to the camera's own shutter.
  *
  * **It re-arms only once the picture has actually changed.** A motionless phone pointed at a bad
  * frame would otherwise fire again and again at the same bad frame, which is the loop the
  * previous build found and the reason this rule is written down rather than assumed.
+ *
+ * **Still means still enough, for long enough.** This compared each frame with the one before it
+ * and started the second again whenever a single pair differed, which is a test a hand-held phone
+ * cannot pass: the picture never stops moving a little, and auto-exposure keeps adjusting the
+ * brightness of the whole frame while it settles. The screen read "Hold still" for as long as the
+ * person was willing to hold it, and the shutter never fired (user, 2026-12-04).
+ *
+ * So movement is measured against the frame the steady second started from, not against the last
+ * one, and one frame over the line is noise rather than movement: it takes two in a row, and the
+ * second of them dates the movement from the first, so a real move still restarts the clock at
+ * the moment it began.
  */
 class AutoCapture(
-    private val holdMillis: Long = 1_000L,
-    /** How different two frames have to be to count as moved. */
-    private val movementThreshold: Double = 4.0,
+    private val holdMillis: Long = 200L,
+    /**
+     * How far the picture may drift over the steady second and still count as held still.
+     *
+     * Average luma per cell of an 8 by 8 grid, so this is a whole-frame measure: a pill shifting
+     * a couple of pixels moves it very little, and the phone being swung moves it a great deal.
+     */
+    private val movementThreshold: Double = 6.0,
     /** How different the picture has to be from the one last captured before firing again. */
     private val changeThreshold: Double = 6.0,
 ) {
 
-    private var lastSignature: Signature? = null
+    private var anchorSignature: Signature? = null
     private var steadySince: Long? = null
+    private var movedSince: Long? = null
     private var capturedSignature: Signature? = null
 
     /** A cheap summary of a frame: coarse brightness over a grid, which is enough for movement. */
@@ -38,21 +62,47 @@ class AutoCapture(
     }
 
     enum class Decision {
-        /** Not steady yet, or nothing has changed since the last capture. */
+        /** Not steady yet. Only blur is at stake, so the frame loop's ceiling may fire anyway. */
         WAIT,
+
+        /**
+         * The same picture as the one already captured, and the ceiling never overrides this.
+         *
+         * The two reasons for not firing used to be one answer, and the ceiling could not tell
+         * them apart: after a failed check it fired again a second and a half later on a scene
+         * nobody had touched, while the screen was saying "The photo retakes itself when the
+         * pills change" (user, 2026-12-05). Waiting out blur has a deadline. Waiting for the
+         * person to do something does not.
+         */
+        SAME_AS_LAST,
 
         /** Steady for long enough, and the picture is not the one already tried. */
         CAPTURE,
     }
 
     fun offer(signature: Signature, atMillis: Long): Decision {
-        val previous = lastSignature
-        lastSignature = signature
-
-        if (previous == null || signature.differenceFrom(previous) > movementThreshold) {
+        val anchor = anchorSignature
+        if (anchor == null) {
+            anchorSignature = signature
             steadySince = atMillis
+            movedSince = null
             return Decision.WAIT
         }
+
+        if (signature.differenceFrom(anchor) > movementThreshold) {
+            val began = movedSince
+            if (began == null) {
+                // One frame out of line is noise, a knock, or the exposure settling.
+                movedSince = atMillis
+                return Decision.WAIT
+            }
+            // Two in a row is movement. The second second starts where the movement started.
+            anchorSignature = signature
+            steadySince = began
+            movedSince = null
+            return Decision.WAIT
+        }
+        movedSince = null
 
         val since = steadySince ?: atMillis.also { steadySince = it }
         if (atMillis - since < holdMillis) return Decision.WAIT
@@ -60,7 +110,7 @@ class AutoCapture(
         // The same picture as the one already captured: firing again would ask the person to
         // look at an answer they have already been given.
         capturedSignature?.let {
-            if (signature.differenceFrom(it) <= changeThreshold) return Decision.WAIT
+            if (signature.differenceFrom(it) <= changeThreshold) return Decision.SAME_AS_LAST
         }
 
         return Decision.CAPTURE
@@ -69,17 +119,23 @@ class AutoCapture(
     fun captured(signature: Signature) {
         capturedSignature = signature
         steadySince = null
-    }
-
-    /** After a retake is wanted from the start, for instance when the dose screen reopens. */
-    fun reset() {
-        lastSignature = null
-        steadySince = null
-        capturedSignature = null
+        movedSince = null
     }
 
     companion object {
         const val GRID = 8
+
+        /**
+         * How long "Hold still" may be asked for once there is something worth photographing.
+         *
+         * Stillness is only ever about blur. A hand-held phone close over a dime never stops
+         * moving a little, so a camera that waits for perfect stillness waits for ever: the
+         * screen read "Hold still" for as long as anybody was willing to hold it and the shutter
+         * never went (user, 2026-12-05). Once the frame has the right things in it, a slightly
+         * soft photograph of them beats no photograph at all, so the wait has a ceiling: a
+         * second and a half, and then it fires whatever the hand is doing.
+         */
+        const val READY_FIRES_ANYWAY_MILLIS = 1_500L
 
         /** A signature from a downscaled frame: average luma over an 8 by 8 grid. */
         fun signatureOf(pixels: Pixels): Signature {

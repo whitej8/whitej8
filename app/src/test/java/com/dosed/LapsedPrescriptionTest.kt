@@ -138,11 +138,35 @@ class LapsedPrescriptionTest {
             Take 1 capsule by mouth three times daily
             Prescribed November 1, 2026
             Day supply 10
-            0 refills before December 1, 2026
+            Prescription expired on December 1, 2026.
             """.trimIndent(),
+            today,
         )
 
         assertEquals(LocalDate.of(2026, 12, 1), parsed.medicines.single().endsOn())
+    }
+
+    @Test
+    fun `a refill-by date never ends a course`() {
+        // The same course, dated the way an export actually dates it. "0 refills before" is the
+        // last day the pharmacy will fill it without a new authorisation, and reading it as the
+        // last day the medicine is taken ends every medicine printed under that line at once.
+        // Only a stated expiry ends anything (user, 2026-12-02).
+        val parsed = PrescriptionParser.parse(
+            """
+            amoxicillin 500 mg
+            Take 1 capsule by mouth three times daily
+            Prescribed November 1, 2026
+            Day supply 10
+            0 refills before December 1, 2026
+            """.trimIndent(),
+            today,
+        )
+        val medicine = parsed.medicines.single()
+
+        assertNull(medicine.endsOn())
+        // Still read, and still worth showing: it is when the repeat has to be collected.
+        assertEquals(LocalDate.of(2026, 12, 1), medicine.refillsUntil)
     }
 
     @Test
@@ -157,6 +181,7 @@ class LapsedPrescriptionTest {
             Prescribed September 1, 2026
             Day supply 30
             """.trimIndent(),
+            today,
         )
 
         assertNull(parsed.medicines.single().endsOn())
@@ -172,6 +197,7 @@ class LapsedPrescriptionTest {
             Quantity 60
             Approved by Dr. Jane Okafor, MD
             """.trimIndent(),
+            today,
         )
         val medicine = parsed.medicines.single()
 

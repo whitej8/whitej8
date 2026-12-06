@@ -87,8 +87,12 @@ class ScheduleRepository(private val database: DosedDatabase) {
                     id = slot.id,
                     minuteOfDay = slot.minuteOfDay,
                     label = DoseTimeFormat.label(slot.minuteOfDay),
-                    needsImage = contents.filter { it.requiresImage }.sortedBy { it.name },
-                    noImage = contents.filterNot { it.requiresImage }.sortedBy { it.name },
+                    // In the order they were added, oldest first, because `allItems`
+                    // comes back in row order. They were sorted by name, so anything new
+                    // landed alphabetically, which usually meant at the top, above medicines
+                    // that had been there for weeks (user, 2026-12-04).
+                    needsImage = contents.filter { it.requiresImage },
+                    noImage = contents.filterNot { it.requiresImage },
                 )
             },
             unscheduled = medicines

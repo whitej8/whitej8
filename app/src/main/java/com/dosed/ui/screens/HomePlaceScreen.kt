@@ -1,22 +1,15 @@
 package com.dosed.ui.screens
 
-import android.Manifest
-import android.content.Intent
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,8 +23,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dosed.DosedApp
 import com.dosed.data.db.entities.PlaceEntity
 import com.dosed.home.HomeState
+import com.dosed.ui.common.Banner
+import com.dosed.ui.common.BannerKind
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.PrimaryButton
+import com.dosed.ui.common.QuietButton
+import com.dosed.ui.common.SectionLabel
 import com.dosed.ui.common.appViewModelFactory
+import com.dosed.ui.common.dosed
+import com.dosed.ui.common.openWifiPanel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +42,7 @@ class HomeViewModel(private val app: DosedApp) : ViewModel() {
     data class State(
         val wifi: HomeState.Wifi = HomeState.Wifi.NotConnected,
         val home: PlaceEntity? = null,
+        val onItNow: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -53,202 +54,127 @@ class HomeViewModel(private val app: DosedApp) : ViewModel() {
 
     fun refresh() {
         viewModelScope.launch {
-            _state.value = State(wifi = app.home.wifi(), home = app.home.home())
-        }
-    }
-
-    /** One home at a time, so setting this one replaces the old. */
-    fun setHome() {
-        val connected = _state.value.wifi as? HomeState.Wifi.Connected ?: return
-        viewModelScope.launch {
-            app.database.places().clear()
-            app.database.places().put(
-                PlaceEntity(
-                    label = "Home",
-                    wifiName = connected.name,
-                    routerId = connected.routerId,
-                ),
+            _state.value = State(
+                wifi = app.home.wifi(),
+                home = app.home.home(),
+                onItNow = app.home.isAtHome(),
             )
-            refresh()
         }
     }
 
-    fun forgetHome() {
+    /** One home at a time, so this replaces whatever was there. */
+    fun setHome() {
         viewModelScope.launch {
-            app.database.places().clear()
+            app.home.setHome()
             refresh()
         }
     }
 
-    /** The manual way in, for when arrival was never detected. */
-    fun imHome() {
-        viewModelScope.launch { app.home.arrivedHome() }
-    }
 }
 
 /**
- * Home, by the Wi-Fi network the phone is on and nothing else.
+ * Home: the network you are on when you are in.
  *
- * The four states each get their own words, because each has a different fix and the previous
- * build served all of them with one message that fitted none (SPEC.md section 10).
+ * **It asks nothing about where you are, and it cannot.** There is no location permission behind
+ * this screen, so there is no list of network names either: Android treats a network's name as
+ * location data. What the app can read, and does, is how the connection describes itself, and
+ * that is enough to know this is the same network as last time (SPEC.md section 10).
+ *
+ * So the question is not "which network is home" but "are you at home now", asked once, while
+ * standing in the house.
  */
 @Composable
-fun HomePlaceScreen(onBack: () -> Unit) {
+fun HomePlaceScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as DosedApp
     val model: HomeViewModel = viewModel(factory = appViewModelFactory(app) { HomeViewModel(it) })
     val state by model.state.collectAsState()
-
-    val askLocation = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { model.refresh() }
+    val connected = state.wifi as? HomeState.Wifi.Connected
 
     DosedScreen(title = "Home", onBack = onBack) {
-        when (val wifi = state.wifi) {
-            HomeState.Wifi.Off -> Fix(
-                title = "Wi-Fi is off.",
-                body = "Dosed cannot tell when you get home while it is off.",
-                action = "Turn on Wi-Fi",
-            ) {
+        Text(
+            text = "I can hold a dose until you get home. To know when that is, I need to " +
+                "recognize your own Wi-Fi.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+
+        when (state.wifi) {
+            HomeState.Wifi.Off -> Banner(
+                kind = BannerKind.Warn,
+                text = "Wi-Fi is off.",
+                detail = "I can't tell when you get home while it is off.",
+                actionLabel = "Turn on",
                 // The app cannot switch the radio on: setWifiEnabled has done nothing for
                 // third-party apps since Android 10. The system's own panel is one tap away.
-                runCatching {
-                    context.startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-                }
-            }
-
-            HomeState.Wifi.NeedsLocationPermission -> Fix(
-                title = "Android will not say which network this phone is on.",
-                body = "That needs location permission. No location is read or kept: only the " +
-                    "name of the network.",
-                action = "Allow it",
-            ) {
-                askLocation.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                    ),
-                )
-            }
-
-            HomeState.Wifi.NotConnected -> Fix(
-                title = "Wi-Fi is on but not connected to anything.",
-                body = "Join the network you want to call home.",
-                action = "Open Wi-Fi settings",
-            ) {
-                runCatching {
-                    context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
-                }
-            }
-
-            is HomeState.Wifi.Connected -> Travelling(
-                networkName = wifi.name ?: "this network",
-                replaces = state.home?.wifiName,
-                onSetHome = model::setHome,
+                onAction = { context.openWifiPanel() },
             )
+
+            HomeState.Wifi.NotConnected -> Banner(
+                kind = BannerKind.Info,
+                text = "Not on a Wi-Fi network.",
+                detail = "Join the one you use at home, then set it here.",
+                actionLabel = "Wi-Fi",
+                onAction = { context.openWifiPanel() },
+            )
+
+            is HomeState.Wifi.Connected -> Unit
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "HOME NOW",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HorizontalDivider()
-        val home = state.home
-        if (home == null) {
-            Text(
-                text = "No home set, so a dose is never held for one.",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-        } else {
+        state.home?.let { home ->
+            SectionLabel("Home now")
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(home.wifiName ?: "Unnamed network", style = MaterialTheme.typography.titleMedium)
+                    Text(home.label, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = home.routerId ?: "",
+                        text = if (state.onItNow) {
+                            "You are on it now"
+                        } else {
+                            "You are somewhere else now"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = dosed().muted,
                     )
                 }
-                OutlinedButton(onClick = model::forgetHome) { Text("Forget") }
+                // No Forget here. "Make this network home instead" already replaces the one
+                // that is stored, and setHome clears the old row before writing, so a button
+                // whose only distinct effect is to leave no home at all earns nothing
+                // (user, 2026-12-04).
             }
+        }
+
+        if (connected != null && !state.onItNow) {
+            Spacer(Modifier.height(4.dp))
+            // Travelling is the same gesture: the network you are on becomes home until you say
+            // otherwise. No distance trigger, no trip state, no expiry.
+            PrimaryButton(
+                if (state.home == null) {
+                    "I am at home, use this network"
+                } else {
+                    "Make this network home instead"
+                },
+            ) { model.setHome() }
+            Text(
+                text = "Tap this while you are at home. DOSED remembers how the connection " +
+                    "describes itself, not what it is called.",
+                style = MaterialTheme.typography.bodySmall,
+                color = dosed().muted,
+            )
         }
 
         Text(
-            text = "Dosed reads which Wi-Fi network the phone is on, and uses that alone to tell " +
-                "when you are home. No location data is read or kept.",
+            text = "DOSED reads the gateway and DNS of the network you are on, and uses that " +
+                "alone to tell when you are home. No location is read or kept, and neither is " +
+                "the network's name.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = dosed().muted,
+            modifier = Modifier.padding(top = 6.dp),
         )
 
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(
-            onClick = model::imHome,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("I'm home") }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun Fix(title: String, body: String, action: String, onAction: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-            )
-            Button(onClick = onAction, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(action)
-            }
-        }
-    }
-}
-
-/**
- * Re-homing by hand. Not travel mode coming back: no distance trigger, no calendar, no trip
- * state, and no expiry. One network, replaced when the person says so.
- */
-@Composable
-private fun Travelling(networkName: String, replaces: String?, onSetHome: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Are you travelling?", style = MaterialTheme.typography.titleLarge)
-            Text(
-                text = "A dose held for home waits for the network you call home. Make this one " +
-                    "home while you are away, and change it back when you get in.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
-            )
-            Text(
-                text = networkName,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            Text(
-                text = replaces?.let { "Setting this replaces $it." }
-                    ?: "The network you are on now.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            Button(onClick = onSetHome, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text("Set this as home")
-            }
+        onContinue?.let {
+            QuietButton(if (state.home == null) "Skip this" else "Carry on") { it() }
         }
     }
 }

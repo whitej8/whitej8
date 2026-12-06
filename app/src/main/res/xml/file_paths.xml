@@ -6,6 +6,16 @@
       photos and an override's dose photo.
     -->
     <cache-path name="shared" path="shared/" />
+    <!--
+      The encoded picture message. The telephony stack reads the PDU out of this process, so it
+      has to be shareable; it is written under shared/ and is covered by the line above, which is
+      named here so nobody removes it wondering what it was for.
+    -->
     <!-- Reference photographs, written straight into their final place by the system camera. -->
     <files-path name="references" path="references/" />
+    <!--
+      Exports, which are shared out of the app by the person who made them. Without this the
+      share throws rather than opening a chooser, and the throw is at the moment of sharing.
+    -->
+    <files-path name="exports" path="exports/" />
 </paths>

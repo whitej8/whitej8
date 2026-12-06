@@ -14,7 +14,13 @@ enum class DoseStatus {
     /** The check passed, or the dose had nothing to photograph. Nothing is sent. */
     TAKEN,
 
-    /** Taken anyway. The photo and what the check said go to the caregiver. */
+    /**
+     * A manual review: the check did not pass and the person confirmed the pills themselves.
+     *
+     * **The stored name stays as it is.** It is written into every row of the dose log on every
+     * phone already, and renaming it would make those rows unreadable. What it is called on
+     * screen and in the export is [com.dosed.domain.LogCsv.label] (user, 2026-12-02).
+     */
     CLEARED_BY_HAND,
 
     /** The cutoff closed it. The caregiver is told. */
@@ -28,6 +34,14 @@ enum class DoseStatus {
     ;
 
     val isClosed: Boolean get() = this != OPEN
+
+    /**
+     * Whether the pills went in: the check passed, or the person reviewed them and said so.
+     *
+     * Both end on the same screen, because both are a dose taken. Only the statuses that are
+     * not a dose at all leave without a word (user, 2026-12-02).
+     */
+    val isDosed: Boolean get() = this == TAKEN || this == CLEARED_BY_HAND
 }
 
 /**
@@ -72,23 +86,48 @@ enum class MedicationForm {
      * is a pill (SPEC.md section 9). [second] is the other face: pills get turned over, and a
      * bottle or an inhaler gets its other side, because every medicine is enrolled from two sides.
      */
-    fun referenceWording(second: Boolean): String = when (this) {
+    fun referenceWording(second: Boolean, ruler: String = "card"): String = when (this) {
         TABLET, CAPSULE ->
-            if (second) "Now turn it over." else "Place 1 pill on a dark surface."
+            if (second) "Now turn it over, $ruler still beside it."
+            else "Put 2 pills down with your $ruler, one face up and one face down."
         HALF_TABLET ->
-            if (second) "Now turn it over." else "Place half a tablet on a dark surface."
+            if (second) "Now turn it over, $ruler still beside it."
+            else "Put the half down with your $ruler beside it."
         LIQUID, DROPS ->
-            if (second) "Now turn the bottle round." else "Stand the bottle on a dark surface, label facing you."
+            if (second) "Now turn the bottle round, $ruler still beside it."
+            else "Stand the bottle with your $ruler beside it, label facing you."
         INHALER ->
-            if (second) "Now turn it round." else "Stand the inhaler on a dark surface, label facing you."
+            if (second) "Now turn it round, $ruler still beside it."
+            else "Stand the inhaler with your $ruler beside it, label facing you."
         INJECTION ->
-            if (second) "Now turn it over." else "Place the pen on a dark surface, label facing you."
+            if (second) "Now turn it over, $ruler still beside it."
+            else "Put the pen down with your $ruler beside it, label facing you."
         PATCH ->
-            if (second) "Now turn it over." else "Place the patch on a dark surface."
+            if (second) "Now turn it over, $ruler still beside it."
+            else "Put the patch down with your $ruler beside it."
         CREAM ->
-            if (second) "Now turn it round." else "Stand the tube on a dark surface, label facing you."
+            if (second) "Now turn it round, $ruler still beside it."
+            else "Stand the tube with your $ruler beside it, label facing you."
         UNKNOWN ->
-            if (second) "Now turn it over." else "Place it on a dark surface."
+            if (second) "Now turn it over, $ruler still beside it."
+            else "Put it down with your $ruler beside it."
+    }
+
+    /**
+     * The other way of doing it, for the forms where there is one.
+     *
+     * Two pills in one photograph is the suggestion, not the requirement: somebody with one pill
+     * left in the bottle is not being asked to find another. Both ways are on the screen at once,
+     * because a suggestion that reads as a rule leaves that person stuck (user, 2026-12-04).
+     *
+     * Not offered for a half tablet: a half is flat on one side, so two of them lying down are
+     * not two faces, and asking for a second one would be asking for nothing (user, 2026-12-04).
+     */
+    fun referenceAlternative(second: Boolean): String? = when {
+        second -> null
+        this == TABLET || this == CAPSULE ->
+            "Or if you prefer, use 1 pill and I'll prompt for a 2nd image."
+        else -> null
     }
 }
 
@@ -102,6 +141,9 @@ enum class CaregiverMessageKind {
     DOSE_MISSED,
     STILL_AWAY,
     NEEDS_REORDERING,
+
+    /** The person asked, at the camera, with the photograph of what is in their hand. */
+    REQUESTED_ASSISTANCE,
 }
 
 /** Where an outbound message has got to. SPEC.md section 6, the outbox. */

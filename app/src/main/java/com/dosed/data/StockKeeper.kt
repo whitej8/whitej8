@@ -2,6 +2,19 @@ package com.dosed.data
 
 import com.dosed.DosedApp
 import com.dosed.data.db.entities.MedicationEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+/** One medicine's stock, as the pill box and the medicine screen show it. */
+data class StockLine(
+    val medicineId: Long,
+    val name: String,
+    val totalOnHand: Int?,
+    val inBox: Int,
+    val inBottle: Int?,
+    val reorderAt: Int,
+    val needsReorder: Boolean,
+)
 
 /**
  * How many are left, and when to say so.
@@ -14,7 +27,7 @@ import com.dosed.data.db.entities.MedicationEntity
 class StockKeeper(private val app: DosedApp) {
 
     /**
-     * Counts come down at the dose, on Taken and on Cleared by hand, and never on Missed: that is
+     * Counts come down at the dose, on Taken and on a manual review, and never on Missed: that is
      * when a pill is actually consumed.
      */
     suspend fun consumeForDose(eventId: Long) {
@@ -43,6 +56,49 @@ class StockKeeper(private val app: DosedApp) {
         app.database.medicines().update(updated)
         tellIfLow(updated)
     }
+
+    /**
+     * Refill now: the box is set back to a full week of whatever is scheduled.
+     *
+     * A week is counted from the schedule rather than guessed at, days of the week included, and
+     * nothing is consumed by doing it. The total on hand is untouched, so a bottle that is low
+     * stays low and keeps saying so.
+     */
+    suspend fun refillWeek() {
+        val items = app.database.schedule().allItemsNow()
+        val slots = app.database.schedule().slotList().associateBy { it.id }
+        val perMedicine = mutableMapOf<Long, Int>()
+        for (item in items) {
+            val slot = slots[item.slotId] ?: continue
+            val daysAWeek = (0..6).count { slot.daysOfWeek shr it and 1 == 1 }
+            perMedicine[item.medicationId] =
+                (perMedicine[item.medicationId] ?: 0) + item.count * daysAWeek
+        }
+        for ((medicineId, weekly) in perMedicine) {
+            val medicine = app.database.medicines().byId(medicineId) ?: continue
+            val units = (weekly * medicine.form.unitsPerDose).toInt().coerceAtLeast(0)
+            val updated = medicine.copy(inOrganizer = units)
+            app.database.medicines().update(updated)
+            tellIfLow(updated)
+        }
+    }
+
+    /** Every medicine's two numbers, and whether the bottle is low. */
+    fun lines(): Flow<List<StockLine>> =
+        combine(app.database.medicines().active(), app.settings.settings) { medicines, settings ->
+            medicines.map { medicine ->
+                val threshold = medicine.reorderAtOverride ?: settings.reorderAtUnits
+                StockLine(
+                    medicineId = medicine.id,
+                    name = medicine.name,
+                    totalOnHand = medicine.totalOnHand,
+                    inBox = medicine.inOrganizer,
+                    inBottle = bottleStock(medicine),
+                    reorderAt = threshold,
+                    needsReorder = needsReordering(medicine, threshold),
+                )
+            }
+        }
 
     suspend fun setTotal(medicineId: Long, total: Int?) {
         val medicine = app.database.medicines().byId(medicineId) ?: return

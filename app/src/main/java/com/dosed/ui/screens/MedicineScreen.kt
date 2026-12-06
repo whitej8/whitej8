@@ -19,6 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dosed.vision.SizeReference
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,17 @@ import com.dosed.data.StockKeeper
 import com.dosed.data.db.entities.MedicationEntity
 import com.dosed.domain.MedicationForm
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.HairLine
+import com.dosed.ui.common.QuietButton
+import com.dosed.ui.common.SectionLabel
+import com.dosed.ui.common.SizeReferencePicker
+import com.dosed.ui.common.Stepper
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import com.dosed.data.db.entities.MedReferenceEntity
+import com.dosed.domain.ReferenceFace
+import com.dosed.ui.camera.ReferenceCamera
+import com.dosed.ui.common.rememberCameraGrant
 import com.dosed.ui.common.appViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +60,17 @@ class MedicineViewModel(private val app: DosedApp, private val medicineId: Long)
         val medicine: MedicationEntity? = null,
         val doses: List<Pair<String, Int>> = emptyList(),
         val referenceFaces: Int = 0,
+        /**
+         * How many shapes this medicine has been photographed in.
+         *
+         * Some supplements come as a mixture in one tub: tablets and softgels, or two sizes of
+         * gummy. A pill that fails the check because it is the other shape in the same bottle is
+         * a false failure every single day, so a medicine may have as many shapes as it needs
+         * (user, 2026-12-04).
+         */
+        val shapes: Int = 1,
+        /** Measured against a card, so the size check has something to check against. */
+        val measured: Boolean = false,
         val lookalikeNames: List<String> = emptyList(),
         val gone: Boolean = false,
     )
@@ -62,6 +85,7 @@ class MedicineViewModel(private val app: DosedApp, private val medicineId: Long)
     private fun load() {
         viewModelScope.launch {
             val medicine = app.database.medicines().byId(medicineId) ?: return@launch
+            val references = app.database.medicines().referenceList(medicineId)
             val slots = app.database.schedule().slotList().associateBy { it.id }
             val doses = app.database.schedule().allItemsNow()
                 .filter { it.medicationId == medicineId }
@@ -83,9 +107,50 @@ class MedicineViewModel(private val app: DosedApp, private val medicineId: Long)
             _state.value = State(
                 medicine = medicine,
                 doses = doses,
-                referenceFaces = app.database.medicines().referenceList(medicineId).size,
+                referenceFaces = references.count { it.shape == 0 },
+                shapes = references.map { it.shape }.distinct().size.coerceAtLeast(1),
+                measured = references.any { it.shape == 0 && it.lengthMm != null },
                 lookalikeNames = lookalikes,
             )
+        }
+    }
+
+    /** The next unused shape number, which is where another shape's photographs go. */
+    suspend fun nextShape(): Int =
+        (app.database.medicines().shapesOf(medicineId).maxOrNull() ?: 0) + 1
+
+    /**
+     * Another shape of this medicine, photographed and recorded.
+     *
+     * The front face only. The back-face question is about whether one side of a pill is enough
+     * to recognise it, and it was already answered for this medicine by its first shape.
+     */
+    fun tookShape(shape: Int, widthMm: Double?, lengthMm: Double?) {
+        viewModelScope.launch {
+            app.database.medicines().putReference(
+                MedReferenceEntity(
+                    medicationId = medicineId,
+                    face = ReferenceFace.FRONT,
+                    shape = shape,
+                    path = app.photos.referenceFile(medicineId, ReferenceFace.FRONT, shape)
+                        .absolutePath,
+                    capturedAtUtcMillis = System.currentTimeMillis(),
+                    widthMm = widthMm,
+                    lengthMm = lengthMm,
+                ),
+            )
+            load()
+        }
+    }
+
+    /** Every shape above the first goes, leaving the medicine as it was before any were added. */
+    fun forgetExtraShapes() {
+        viewModelScope.launch {
+            app.database.medicines().shapesOf(medicineId).filter { it > 0 }.forEach {
+                app.database.medicines().deleteShape(medicineId, it)
+                app.photos.deleteShape(medicineId, it)
+            }
+            load()
         }
     }
 
@@ -152,6 +217,34 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
         viewModel(factory = appViewModelFactory(app) { MedicineViewModel(it, medicineId) })
     val state by model.state.collectAsState()
     val medicine = state.medicine
+    val scope = rememberCoroutineScope()
+
+    // Another shape of the same medicine, photographed with the app's own camera so it is
+    // measured against a card the same way the first one was.
+    var capturing by rememberSaveable { mutableStateOf(false) }
+    var shape by rememberSaveable { mutableIntStateOf(0) }
+    val camera = rememberCameraGrant { capturing = true }
+
+    // Named on the way to the camera rather than kept in Settings (user, 2026-12-04): the
+    // retake is the moment the card or the coin is in somebody's hand. Held as the name so it
+    // survives the process dying behind the camera, the way `capturing` and `shape` do.
+    var referenceName by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val sizeReference = SizeReference.named(referenceName)
+
+    if (capturing && medicine != null && shape > 0) {
+        ReferenceCamera(
+            instruction = "${medicine.name} ${medicine.strength}".trim() + ", another shape",
+            target = app.photos.referenceFile(medicineId, ReferenceFace.FRONT, shape),
+            onTaken = { measured ->
+                capturing = false
+                model.tookShape(shape, measured.widthMm, measured.lengthMm)
+            },
+            onCancel = { capturing = false },
+            reference = sizeReference,
+        )
+        return
+    }
 
     if (state.gone) {
         onBack()
@@ -167,6 +260,20 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
         var name by rememberSaveable(medicine.id) { mutableStateOf(medicine.name) }
         var strength by rememberSaveable(medicine.id) { mutableStateOf(medicine.strength) }
 
+        // Something to read first: the strength on its own line and where it is taken.
+        if (medicine.strength.isNotBlank()) {
+            Text(medicine.strength, style = MaterialTheme.typography.headlineSmall)
+        }
+        Text(
+            text = if (state.doses.isEmpty()) {
+                "Not in any dose time, so it is never reminded about."
+            } else {
+                state.doses.joinToString(" and ") { "${it.second} at ${it.first}" }
+            },
+            style = MaterialTheme.typography.bodyLarge,
+        )
+
+        Label("Name and strength")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = name,
@@ -183,21 +290,11 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
         }
-        OutlinedButton(
-            onClick = { model.save(name, strength) },
+        QuietButton(
+            label = "Save",
             enabled = name.isNotBlank() &&
                 (name != medicine.name || strength != medicine.strength),
-        ) { Text("Save") }
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = if (state.doses.isEmpty()) {
-                "Not in any dose time, so it is never reminded about."
-            } else {
-                state.doses.joinToString(" and ") { "${it.second} at ${it.first}" }
-            },
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        ) { model.save(name, strength) }
 
         Label("Form")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,10 +324,13 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Check it in the photo", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    text = if (medicine.requiresImage) {
-                        "${state.referenceFaces} of 2 photographs taken"
-                    } else {
-                        "Listed on the dose screen to read, and not checked"
+                    text = when {
+                        !medicine.requiresImage ->
+                            "Listed on the dose screen to read, and not checked"
+
+                        state.referenceFaces >= 2 -> "Both sides photographed"
+                        state.referenceFaces == 1 -> "One side photographed"
+                        else -> "No photographs yet"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,11 +339,54 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
             Switch(checked = medicine.requiresImage, onCheckedChange = model::setChecked)
         }
 
+        if (medicine.requiresImage) {
+            Text(
+                text = if (state.measured) {
+                    "Measured against a card or coin, so its size is checked."
+                } else {
+                    "Photographed with nothing to measure against, so its size is not checked. " +
+                        "Retake it with a card or coin beside the pill to have the size " +
+                        "checked too."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.shapes > 1) {
+                Text(
+                    text = "${state.shapes} shapes photographed. Any of them passes the check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // Picking the ruler is what starts the camera here: a chip and then a button would
+            // be two taps and a button that does nothing until the chip is tapped.
+            if (picking) {
+                SizeReferencePicker(
+                    selected = null,
+                    question = "What are you using for size reference?",
+                ) { chosen ->
+                    referenceName = chosen.name
+                    picking = false
+                    scope.launch {
+                        shape = model.nextShape()
+                        if (camera.granted) capturing = true else camera.request()
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QuietButton("Photograph Another Shape") { picking = true }
+                if (state.shapes > 1) {
+                    Spacer(Modifier.width(8.dp))
+                    QuietButton("Forget Extra Shapes") { model.forgetExtraShapes() }
+                }
+            }
+        }
+
         if (state.lookalikeNames.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "This and ${state.lookalikeNames.joinToString(", ")} look the same in a " +
-                    "photo. At dose time Dosed counts them together, so it will catch one of " +
+                    "photo. At dose time DOSED counts them together, so it will catch one of " +
                     "them missing, but not one taken in place of the other. Check those by eye.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -307,13 +450,8 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
 
 @Composable
 private fun Label(text: String) {
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HorizontalDivider()
+    SectionLabel(text)
+    HairLine()
 }
 
 @Composable
@@ -322,23 +460,13 @@ private fun Counter(label: String, value: Int?, onChange: (Int?) -> Unit, step: 
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f))
-        OutlinedButton(
-            onClick = { onChange(((value ?: 0) - step).coerceAtLeast(0)) },
-            modifier = Modifier.size(44.dp),
-            contentPadding = PaddingValues(0.dp),
-        ) { Text("−") }
-        Text(
-            // A skipped count is not zero: zero is out of stock and a skipped count never warns.
-            text = value?.toString() ?: "Skipped",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.width(72.dp).padding(horizontal = 6.dp),
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Stepper(
+            // A skipped count is not zero: zero is out of stock, and a skipped count never warns.
+            value = value?.toString() ?: "Skipped",
+            onDecrease = { onChange(((value ?: 0) - step).coerceAtLeast(0)) },
+            onIncrease = { onChange((value ?: 0) + step) },
         )
-        OutlinedButton(
-            onClick = { onChange((value ?: 0) + step) },
-            modifier = Modifier.size(44.dp),
-            contentPadding = PaddingValues(0.dp),
-        ) { Text("+") }
     }
 }
 

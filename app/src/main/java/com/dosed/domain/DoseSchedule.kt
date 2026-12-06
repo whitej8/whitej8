@@ -37,12 +37,33 @@ object DoseSchedule {
         fun isPastAt(now: Instant): Boolean = now >= closesAt
     }
 
+    /**
+     * When an open dose closes as Missed.
+     *
+     * [storedCutoffUtcMillis] is what was written when the dose opened, and it wins: the window
+     * a dose was opened under is the window it is judged by, so changing the setting at lunchtime
+     * does not move a cutoff that is already running.
+     *
+     * **When there is no stored cutoff, one is computed here rather than the dose being skipped.**
+     * The row that holds it is deleted when a dose closes and is written separately from the
+     * event itself, so it can be missing; and a dose whose cutoff cannot be found used to stay
+     * open for ever, which left Today offering a dose from days ago and the caregiver never told
+     * it was missed (audit, 2026-11-30).
+     */
+    fun missedCutoff(
+        scheduledUtcMillis: Long,
+        storedCutoffUtcMillis: Long?,
+        settings: DoseWindows.Settings = DoseWindows.Settings(),
+    ): Long = storedCutoffUtcMillis
+        ?: (scheduledUtcMillis + settings.windowMinutes * 60_000L)
+
     const val EVERY_DAY = 0b1111111
 
     /**
      * Every occurrence from the day before [around] to the day after, which is enough to answer
      * what is live now and what happens next: no window is longer than a day, because a dose
-     * time's own window is bounded by the gap to the next one round the ring.
+     * Every dose carries the same window either side of its time, so two close dose times can
+     * both be open at once; that is warned about when the times are set, not prevented here.
      */
     fun occurrences(
         slots: List<SlotSpec>,
@@ -73,7 +94,10 @@ object DoseSchedule {
         }.sortedBy { it.dueAt }
     }
 
-    /** What can be cleared right now. More than one only where windows meet exactly. */
+    /**
+     * What can be cleared right now. More than one when two dose times are closer together than
+     * two windows, which the schedule screen warns about and allows.
+     */
     fun live(
         slots: List<SlotSpec>,
         now: Instant,

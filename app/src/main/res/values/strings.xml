@@ -1,5 +1,5 @@
 <resources>
     <!-- The launcher label is generated in build.gradle.kts as app_label, so it can carry the
          build-candidate tag. This is the plain product name, for anywhere that wants it. -->
-    <string name="app_name">Dosed</string>
+    <string name="app_name">DOSED</string>
 </resources>

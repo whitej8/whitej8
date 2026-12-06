@@ -1,84 +1,139 @@
 package com.dosed.home
 
-import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.os.Build
 import com.dosed.DosedApp
 import com.dosed.data.db.entities.PlaceEntity
+import com.dosed.domain.HomeFingerprint
 
 /**
  * Where the phone is, read the only way this app reads it: which Wi-Fi network it is on.
  *
- * **There is no geofence.** A geofence monitors continuously so it can report a boundary crossing
- * at any instant, which means sampling GPS and scanning Wi-Fi around the clock, to answer a
- * question that matters for about half an hour a day. The app only cares at two moments, so it
- * only looks at two moments: when an alarm fires, and while a dose is held for home (SPEC.md
- * section 10).
+ * **There is no geofence and there is no location permission.** A geofence monitors continuously
+ * to report a boundary crossing at any instant, to answer a question that matters for about half
+ * an hour a day. And the network's *name* is location data as far as Android is concerned, which
+ * would cost fine location plus background location, for a medication reminder (SPEC.md section
+ * 10).
  *
- * No coordinate is ever read or stored.
+ * So the network is identified by what the connection already exposes to any app: the gateway,
+ * the DHCP server, the DNS servers and the search domain. See [HomeFingerprint] for the trade
+ * that makes.
+ *
+ * No coordinate is ever read or stored, and neither is the network's name.
  */
 class HomeState(private val app: DosedApp) {
 
-    /** Four states, because each one has a different fix and they used to be one message. */
+    /** Three states, because each one has a different fix and they used to be one message. */
     sealed interface Wifi {
         /** One tap to the system's internet panel: the app cannot switch the radio on itself. */
         data object Off : Wifi
 
-        /** Android will not name the network without location permission. */
-        data object NeedsLocationPermission : Wifi
-
         data object NotConnected : Wifi
 
-        data class Connected(val name: String?, val routerId: String?) : Wifi
+        /** On a network, with enough of a reading to tell it from another one. */
+        data class Connected(val fingerprint: HomeFingerprint) : Wifi
     }
 
     fun wifi(): Wifi {
-        val manager = app.getSystemService(WifiManager::class.java) ?: return Wifi.Off
+        val manager = app.getSystemService(WifiManager::class.java)
         // Reading whether the radio is on needs only ACCESS_WIFI_STATE, which is granted on
-        // install, so this works even when location permission is missing.
-        if (!manager.isWifiEnabled) return Wifi.Off
+        // install.
+        if (manager != null && !manager.isWifiEnabled) return Wifi.Off
 
         val connectivity = app.getSystemService(ConnectivityManager::class.java)
-        val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+            ?: return Wifi.NotConnected
+        val network = connectivity.activeNetwork ?: return Wifi.NotConnected
+        val capabilities = connectivity.getNetworkCapabilities(network)
         if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
             return Wifi.NotConnected
         }
 
-        @Suppress("DEPRECATION")
-        val info = manager.connectionInfo
-        val routerId = info?.bssid?.takeIf { it.isNotBlank() && it != UNKNOWN_BSSID }
-        val name = info?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != UNKNOWN_SSID }
+        val properties = connectivity.getLinkProperties(network) ?: return Wifi.NotConnected
+        val fingerprint = fingerprintOf(properties)
+        return if (fingerprint.isUsable) Wifi.Connected(fingerprint) else Wifi.NotConnected
+    }
 
-        // Android hands back the unknown placeholders rather than refusing, so a missing
-        // permission looks exactly like this.
-        if (routerId == null && name == null) return Wifi.NeedsLocationPermission
-        return Wifi.Connected(name, routerId)
+    /**
+     * What the connection says about itself. Every field here is readable with
+     * `ACCESS_NETWORK_STATE` alone, which is granted on install and is not a location permission.
+     */
+    private fun fingerprintOf(properties: LinkProperties): HomeFingerprint {
+        val gateway = properties.routes
+            .firstOrNull { it.isDefaultRoute }
+            ?.gateway
+            ?.hostAddress
+        val dhcp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            properties.dhcpServerAddress?.hostAddress
+        } else {
+            null
+        }
+        return HomeFingerprint(
+            gateway = gateway,
+            dhcpServer = dhcp,
+            dnsServers = properties.dnsServers.mapNotNull { it.hostAddress }.sorted(),
+            domain = properties.domains,
+        )
     }
 
     suspend fun home(): PlaceEntity? = app.database.places().homeNow()
 
+    /** The fingerprint on record for home, if one has been set. */
+    suspend fun homeFingerprint(): HomeFingerprint? = HomeFingerprint.of(home()?.fingerprint)
+
     /**
-     * Matched by router ID, not by network name, so a neighbour's identically named network does
-     * not count. With no home set, nothing is ever away: Take at home is simply not offered,
-     * because an app should never offer a hold it cannot release.
+     * With no home set, nothing is ever away: Take at home is simply not offered, because an app
+     * should never offer a hold it cannot release.
      */
     suspend fun isAwayFromHome(): Boolean {
-        val home = home() ?: return false
-        val routerId = home.routerId ?: return false
+        val stored = homeFingerprint() ?: return false
         return when (val wifi = wifi()) {
-            is Wifi.Connected -> !routerId.equals(wifi.routerId, ignoreCase = true)
+            is Wifi.Connected -> !stored.matches(wifi.fingerprint)
             else -> true
         }
     }
 
-    suspend fun isAtHome(): Boolean = home() != null && !isAwayFromHome()
+    suspend fun isAtHome(): Boolean = homeFingerprint() != null && !isAwayFromHome()
 
     /** Any dose held for home, which is the only thing the service and the timed check exist for. */
     suspend fun anyoneWaiting(): Boolean = app.database.doseLog().waitingForHomeCount() > 0
 
     suspend fun startWatchingIfWaiting() {
         if (anyoneWaiting()) HomeMonitorService.start(app)
+    }
+
+    /** Set, or re-set while travelling. One home at a time, so this replaces the old one. */
+    suspend fun setHome(label: String = "Home"): Boolean {
+        val connected = wifi() as? Wifi.Connected ?: return false
+        app.database.places().clear()
+        app.database.places().put(
+            PlaceEntity(label = label, fingerprint = connected.fingerprint.stored()),
+        )
+        return true
+    }
+
+    /**
+     * The app was opened while a dose was being held for home.
+     *
+     * Opening it is a deliberate act by somebody who is holding the phone, so the hold ends and
+     * the dose sounds now rather than after the arrival offset. **It does not close the dose.**
+     * Holding for home is a delay with a condition instead of a timer, in the same family as
+     * "remind me in fifteen minutes", so what ends is the waiting and nothing else
+     * (user, 2026-12-04).
+     */
+    suspend fun openedTheApp() {
+        val log = app.database.doseLog()
+        val now = System.currentTimeMillis()
+        for (state in log.allAlarmState().filter { it.waitingForHome }) {
+            log.putAlarmState(
+                state.copy(
+                    waitingForHome = false,
+                    nextAlarmUtcMillis = minOf(now, state.missedCutoffUtcMillis),
+                ),
+            )
+        }
     }
 
     /**
@@ -98,10 +153,5 @@ class HomeState(private val app: DosedApp) {
             )
         }
         app.coordinator.tick()
-    }
-
-    private companion object {
-        const val UNKNOWN_SSID = "<unknown ssid>"
-        const val UNKNOWN_BSSID = "02:00:00:00:00:00"
     }
 }

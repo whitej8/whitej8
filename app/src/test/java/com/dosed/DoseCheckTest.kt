@@ -91,7 +91,7 @@ class DoseCheckTest {
     }
 
     @Test
-    fun `an overcount is named outright, with what to do`() {
+    fun `an overcount is named outright, as a dosage error`() {
         val photo = scene(
             Pill(60, 70, white),
             Pill(150, 70, white),
@@ -101,8 +101,9 @@ class DoseCheckTest {
         val outcome = check(photo, listOf(line(1, "Metformin", 1), line(2, "Lisinopril", 1)))
         val verdict = outcome.verdict as DoseCheck.Verdict.NotRight
 
-        assertTrue(verdict.problem, verdict.problem.contains("2 Metformin matched, 1 expected"))
-        assertEquals("Put one back.", verdict.fix)
+        assertTrue(verdict.problem, verdict.problem.contains("Metformin dosage exceeded"))
+        assertEquals("Please check your dosage and try again.", verdict.fix)
+        assertEquals(DoseCheck.DOSAGE_ERROR, verdict.headline)
     }
 
     @Test
@@ -130,14 +131,14 @@ class DoseCheckTest {
     }
 
     @Test
-    fun `something enrolled nowhere reads as not one of your medicines`() {
+    fun `something enrolled nowhere reads as an unidentified item`() {
         val photo = scene(Pill(60, 70, white), Pill(150, 70, blue))
 
         val outcome = check(photo, listOf(line(1, "Metformin", 1)))
         val verdict = outcome.verdict as DoseCheck.Verdict.NotRight
 
-        assertTrue(verdict.problem, verdict.problem.contains("not one of your medicines"))
-        assertEquals("Take it out.", verdict.fix)
+        assertTrue(verdict.problem, verdict.problem.contains("Unidentified item"))
+        assertEquals("Please remove it and try again.", verdict.fix)
     }
 
     @Test
@@ -147,8 +148,10 @@ class DoseCheckTest {
         val outcome = check(dark, listOf(line(1, "Metformin", 1)))
         val verdict = outcome.verdict as DoseCheck.Verdict.NotRight
 
-        assertEquals("It is too dark to see the pills.", verdict.problem)
-        assertEquals("Turn a light on.", verdict.fix)
+        assertEquals("Too dark to see the pills.", verdict.problem)
+        assertEquals("Turn a light on and try again.", verdict.fix)
+        // A dark room is not a dosing mistake, and the headline does not accuse anybody of one.
+        assertEquals(DoseCheck.PHOTO_ERROR, verdict.headline)
         assertEquals(0, outcome.regionsFound)
     }
 

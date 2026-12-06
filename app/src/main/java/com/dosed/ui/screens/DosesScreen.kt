@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
@@ -27,8 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -58,8 +62,15 @@ import com.dosed.DosedApp
 import com.dosed.data.ScheduledItem
 import com.dosed.data.ScheduledSlot
 import com.dosed.data.UnscheduledMedicine
+import com.dosed.ui.common.Banner
+import com.dosed.ui.common.BannerKind
 import com.dosed.domain.DoseTimeFormat
+import android.net.Uri
+import com.dosed.ui.common.CameraRefusedBanner
+import com.dosed.ui.common.Stepper
+import com.dosed.ui.common.rememberCameraCapture
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.HairLine
 import com.dosed.ui.common.appViewModelFactory
 import kotlin.math.roundToInt
 
@@ -78,6 +89,8 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     val schedule by model.schedule.collectAsState()
     val timeEdit by model.timeEdit.collectAsState()
     val adding by model.adding.collectAsState()
+    val autoSplit by model.autoSplit.collectAsState()
+    val evenOffer by model.evenOffer.collectAsState()
 
     // Where each group of each dose time is on the screen, so a drag knows what it was dropped
     // on. Recorded on every layout, so it stays right while the screen scrolls. Deliberately not
@@ -97,10 +110,47 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     }
 
     Box(Modifier.fillMaxWidth()) {
-        DosedScreen(title = "Doses", onBack = onBack) {
+        DosedScreen(title = "Dose Times", onBack = onBack) {
+            // The one switch on this screen: the day split in two, or every time by hand.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        "Split the day automatically",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = if (autoSplit) {
+                            "Two doses, twelve hours apart"
+                        } else {
+                            "Off, so you set each time"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = autoSplit, onCheckedChange = model::setAutoSplit)
+            }
+            HairLine()
+
+            // One prompt, after a time is moved: the even day, spelled out, one tap away. The
+            // gap between doses is what keeps each dose window clear of its neighbours, so an
+            // even day is the one that works, but it is offered rather than imposed.
+            evenOffer?.let { offer ->
+                Banner(
+                    kind = BannerKind.Info,
+                    text = "These dose times are not evenly spaced.",
+                    detail = "Evenly across the day: " +
+                        offer.proposed.joinToString(", ") { DoseTimeFormat.label(it) },
+                    actionLabel = "Space them evenly",
+                    onAction = model::spaceEvenly,
+                )
+            }
+
             Text(
-                text = "Press and hold a medicine to move it to another dose time, or into the " +
-                    "group below it.",
+                text = "Press and hold a medicine to move it to another dose time.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -110,7 +160,15 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
                     slot = slot,
                     targets = targets,
                     draggingItemId = (drag?.payload as? Payload.Scheduled)?.item?.itemId,
-                    onEditTime = { model.editTime(slot.id, slot.minuteOfDay) },
+                    automatic = autoSplit,
+                    onEditTime = {
+                        if (autoSplit) {
+                            // The pair moves together, so only the first one is ever picked.
+                            model.editTime(schedule.slots.first().id, schedule.slots.first().minuteOfDay)
+                        } else {
+                            model.editTime(slot.id, slot.minuteOfDay)
+                        }
+                    },
                     onRemove = { model.removeSlot(slot.id) },
                     onPickUp = { item, start -> drag = Drag(Payload.Scheduled(item), start) },
                     onDragTo = { position -> drag = drag?.copy(position = position) },
@@ -118,11 +176,15 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
                 )
             }
 
+            // Always offered, split day or not: a medicine can only be dragged somewhere that
+            // exists, so there has to be a way to make the somewhere.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { model.editTime(null, 9 * 60) }) { Text("Add a dose time") }
+                TextButton(onClick = { model.editTime(null, 13 * 60) }) {
+                    Text("Add a dose time")
+                }
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = model::startAdding) {
-                    Text("Add a medicine or supplement")
+                TextButton(onClick = { model.startAdding() }) {
+                    Text("Add Medication or Supplement")
                 }
             }
 
@@ -138,7 +200,7 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
                 Button(
                     onClick = it,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) { Text("These are the dose times") }
+                ) { Text("Continue") }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -174,6 +236,7 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
             entry = entry,
             slots = schedule.slots,
             onEdit = model::editAdding,
+            onPhotographBottle = { model.readBottle(it) },
             onConfirm = model::confirmAdding,
             onCancel = model::cancelAdding,
         )
@@ -182,8 +245,17 @@ fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
     timeEdit?.let { edit ->
         TimeDialog(
             edit = edit,
+            automatic = autoSplit,
             onPick = model::proposeTime,
-            onConfirm = model::confirmTime,
+            onConfirm = {
+                // Moving one of an automatic pair moves both; adding a third is a new time.
+                if (autoSplit && edit.slotId != null) {
+                    model.shiftSplit(edit.minuteOfDay)
+                    model.cancelTime()
+                } else {
+                    model.confirmTime()
+                }
+            },
             onCancel = model::cancelTime,
         )
     }
@@ -194,6 +266,7 @@ private fun SlotBlock(
     slot: ScheduledSlot,
     targets: MutableMap<DosesViewModel.Target, Rect>,
     draggingItemId: Long?,
+    automatic: Boolean,
     onEditTime: () -> Unit,
     onRemove: () -> Unit,
     onPickUp: (ScheduledItem, Offset) -> Unit,
@@ -207,15 +280,20 @@ private fun SlotBlock(
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = slot.label,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(text = slot.label, style = MaterialTheme.typography.titleLarge)
+                    if (automatic) {
+                        Text(
+                            text = "Automatic",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(onClick = onEditTime) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Change ${slot.label}")
                 }
-                if (slot.isEmpty) {
+                if (slot.isEmpty && !automatic) {
                     TextButton(onClick = onRemove) { Text("Remove") }
                 }
             }
@@ -301,7 +379,8 @@ private fun UnscheduledBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "Taken when needed, and not reminded about.",
+            text = "Taken when needed: not in any dose and not reminded about. Press and " +
+                "hold one to move it into a dose time.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -387,6 +466,7 @@ private fun DraggableRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(
+    automatic: Boolean = false,
     edit: DosesViewModel.TimeEdit,
     onPick: (Int) -> Unit,
     onConfirm: () -> Unit,
@@ -406,17 +486,32 @@ private fun TimeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TimePicker(state = state)
+                if (automatic && edit.slotId != null) {
+                    Text(
+                        text = "The other dose time moves with it, twelve hours later.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (edit.warning != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text(
-                            text = edit.warning,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp),
-                        )
+                        Column(Modifier.padding(12.dp)) {
+                            edit.headline?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                            Text(
+                                text = edit.warning,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -443,20 +538,46 @@ private fun TimeDialog(
  * them out would make the pill count wrong at every dose. That is why this says "medicine or
  * supplement": neither "medicine" nor "medication" covers a vitamin (SPEC.md section 7).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AddMedicineDialog(
     entry: DosesViewModel.AddMedicine,
     slots: List<ScheduledSlot>,
     onEdit: ((DosesViewModel.AddMedicine) -> DosesViewModel.AddMedicine) -> Unit,
+    onPhotographBottle: (Uri) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberCameraCapture { taken ->
+        if (taken) pending?.let(onPhotographBottle)
+    }
+
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Add a medicine or supplement") },
+        title = { Text("Add Medication or Supplement") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The label first, because typing a drug name off a bottle is where the
+                // spelling goes wrong, and the name is what every message says.
+                OutlinedButton(
+                    onClick = {
+                        val uri = newBottlePhotoUri(context)
+                        pending = uri
+                        camera.launch(uri)
+                    },
+                    enabled = !entry.reading,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) { Text(if (entry.reading) "Reading the label" else "Photograph the bottle") }
+                if (camera.refused) CameraRefusedBanner()
+                entry.couldNotRead?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 OutlinedTextField(
                     value = entry.name,
                     onValueChange = { name -> onEdit { it.copy(name = name) } },
@@ -471,24 +592,52 @@ private fun AddMedicineDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "How many you take",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Stepper(
+                        value = entry.count.toString(),
+                        onDecrease = {
+                            onEdit { it.copy(count = (it.count - 1).coerceAtLeast(1)) }
+                        },
+                        onIncrease = {
+                            onEdit { it.copy(count = (it.count + 1).coerceAtMost(20)) }
+                        },
+                        decreaseLabel = "One fewer",
+                        increaseLabel = "One more",
+                    )
+                }
                 Text(
                     text = "WHEN IT IS TAKEN",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // They wrap onto another line rather than being squeezed: a third dose time
+                // used to crush the last chip into one letter per line.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     slots.forEach { slot ->
                         FilterChip(
-                            selected = entry.slotId == slot.id,
-                            onClick = { onEdit { it.copy(slotId = slot.id) } },
-                            label = { Text(slot.label) },
+                            selected = slot.id in entry.slotIds,
+                            onClick = {
+                                onEdit {
+                                    it.copy(
+                                        slotIds = if (slot.id in it.slotIds) {
+                                            it.slotIds - slot.id
+                                        } else {
+                                            it.slotIds + slot.id
+                                        },
+                                    )
+                                }
+                            },
+                            label = { Text(slot.label, maxLines = 1, softWrap = false) },
                         )
                     }
-                    FilterChip(
-                        selected = entry.slotId == null,
-                        onClick = { onEdit { it.copy(slotId = null) } },
-                        label = { Text("When needed") },
-                    )
                 }
             }
         },
@@ -517,6 +666,20 @@ private fun Modifier.dragAfterLongPress(
         },
         onDragEnd = onEnd,
         onDragCancel = onEnd,
+    )
+}
+
+/**
+ * Somewhere for the system camera to write a bottle label. It is read once and deleted: the only
+ * photographs this app keeps are the reference pills and an override's dose photo.
+ */
+private fun newBottlePhotoUri(context: android.content.Context): Uri {
+    val folder = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+    val file = java.io.File(folder, "label-${System.currentTimeMillis()}.jpg")
+    return androidx.core.content.FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.files",
+        file,
     )
 }
 

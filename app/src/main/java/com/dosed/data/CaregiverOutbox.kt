@@ -9,8 +9,11 @@ import com.dosed.data.db.entities.DoseEventEntity
 import com.dosed.data.db.entities.OutboundMessageEntity
 import com.dosed.domain.CaregiverMessageKind
 import com.dosed.domain.CaregiverMessages
+import com.dosed.data.messaging.MmsSender
+import java.io.File
 import com.dosed.domain.DoseTimeFormat
 import com.dosed.domain.OutboundState
+import com.dosed.domain.WeekInReview
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -29,10 +32,25 @@ class CaregiverOutbox(private val app: DosedApp) {
 
     suspend fun doseMissed(event: DoseEventEntity) {
         val time = doseTimeLabel(event)
+        val week = weekBehind(event.scheduledUtcMillis)
         queue(CaregiverMessageKind.DOSE_MISSED) { name ->
-            CaregiverMessages.doseMissed(name, time)
+            CaregiverMessages.doseMissed(name, time, week)
         }
     }
+
+    /**
+     * The seven days up to and including the dose being reported.
+     *
+     * This dose is in it: it is closed as missed before the text is built, so leaving it out
+     * would have the tally disagree with the sentence in front of it.
+     */
+    private suspend fun weekBehind(scheduledUtcMillis: Long): WeekInReview.Tally =
+        WeekInReview.of(
+            app.database.doseLog()
+                .closedSince(scheduledUtcMillis - WeekInReview.MILLIS)
+                .filter { it.scheduledUtcMillis <= scheduledUtcMillis }
+                .map { it.status },
+        )
 
     suspend fun clearedByHand(event: DoseEventEntity, verdict: String?, photoPath: String?) {
         val time = doseTimeLabel(event)
@@ -52,6 +70,20 @@ class CaregiverOutbox(private val app: DosedApp) {
         val time = doseTimeLabel(event)
         queue(CaregiverMessageKind.STILL_AWAY) { name ->
             CaregiverMessages.stillAway(name, time, hours)
+        }
+    }
+
+    /**
+     * The person asked for help, so it goes the way every other alert goes.
+     *
+     * It used to hand the words and the picture to the phone's own messaging app for the person
+     * to send themselves, so they could see what was leaving. Somebody confused enough to ask
+     * for help should not then have to work a share sheet (user, 2026-12-05): the tap is the
+     * consent, and the outbox is what makes sure the message arrives.
+     */
+    suspend fun requestedAssistance(doseTime: String, problem: String?, photoPath: String?) {
+        queue(CaregiverMessageKind.REQUESTED_ASSISTANCE, photoPath) { name ->
+            CaregiverMessages.requestedAssistance(name, doseTime, problem)
         }
     }
 
@@ -106,6 +138,29 @@ class CaregiverOutbox(private val app: DosedApp) {
                 fail(message, if (granted) "No number for that caregiver" else "No permission to send texts")
                 continue
             }
+            // A message with a photograph goes as a picture message, with nothing to tap: on a
+            // manual review the photograph is the point, because the check did not agree and
+            // somebody else may want to look (user, 2026-12-02).
+            val photo = message.imagePath
+                ?.let(::File)
+                ?.takeIf { it.exists() && it.length() > 0 }
+
+            val asPicture = photo?.let {
+                MmsSender(app).send(message.id, number, message.body, it)
+            }
+
+            if (asPicture?.isSuccess == true) {
+                outbox.mark(
+                    id = message.id,
+                    state = OutboundState.SENT,
+                    attempts = message.attempts + 1,
+                    nextAttemptUtcMillis = null,
+                    sentUtcMillis = now,
+                    lastError = null,
+                )
+                continue
+            }
+
             val result = runCatching {
                 val manager = app.getSystemService(SmsManager::class.java)
                     ?: throw IllegalStateException("No SMS service on this phone")
@@ -120,7 +175,12 @@ class CaregiverOutbox(private val app: DosedApp) {
                     attempts = message.attempts + 1,
                     nextAttemptUtcMillis = null,
                     sentUtcMillis = now,
-                    lastError = message.imagePath?.let { "Sent as text; the photo did not go with it" },
+                    // The words are the alert and they have gone. A picture that could not be
+                    // built or handed over is recorded here rather than alarmed about: losing
+                    // the words would be the failure, losing the attachment is a note.
+                    lastError = asPicture?.exceptionOrNull()?.let {
+                        "Sent as text; the photo would not send (${it.message})"
+                    },
                 )
             } else {
                 fail(message, result.exceptionOrNull()?.message ?: "The text would not send")

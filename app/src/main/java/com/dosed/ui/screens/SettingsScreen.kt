@@ -36,6 +36,11 @@ import com.dosed.data.db.entities.CaregiverEntity
 import com.dosed.data.settings.Settings
 import com.dosed.data.settings.SettingsStore
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.HairLine
+import com.dosed.ui.common.PrimaryButton
+import com.dosed.ui.common.QuietCard
+import com.dosed.ui.common.SectionLabel
+import com.dosed.ui.common.Stepper
 import com.dosed.ui.common.appViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -75,17 +80,15 @@ class SettingsViewModel(private val app: DosedApp) : ViewModel() {
     }
 
     /** One caregiver is asked for, and the model holds a list, so a second is not a migration. */
-    fun saveCaregiver(name: String, number: String, email: String) {
+    fun saveCaregiver(name: String, number: String) {
         viewModelScope.launch {
             val existing = _caregiver.value
             val updated = existing?.copy(
                 name = name.trim(),
                 mobileNumber = number.trim(),
-                email = email.trim().ifBlank { null },
             ) ?: CaregiverEntity(
                 name = name.trim(),
                 mobileNumber = number.trim(),
-                email = email.trim().ifBlank { null },
             )
             if (existing == null) {
                 val id = app.database.caregivers().insert(updated)
@@ -123,9 +126,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         Section("The alarm")
         listOf(
             SettingsStore.IntSetting.ALERT_DELAY,
-            SettingsStore.IntSetting.MISSED_LEAD,
-            SettingsStore.IntSetting.MINIMUM_LIVE,
-            SettingsStore.IntSetting.EARLY_CAP,
+            SettingsStore.IntSetting.DOSE_WINDOW,
         ).forEach { Number(model, settings, it) }
         Toggle(model, settings, SettingsStore.BooleanSetting.FULL_SCREEN_ALARM)
 
@@ -133,7 +134,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         Toggle(model, settings, SettingsStore.BooleanSetting.SECOND_OPINION)
         listOf(
             SettingsStore.IntSetting.SECOND_OPINION_TIMEOUT,
-            SettingsStore.IntSetting.AUTO_CAPTURE_HOLD,
             SettingsStore.IntSetting.REPEATED_FAILURE,
         ).forEach { Number(model, settings, it) }
         Text(
@@ -175,13 +175,17 @@ fun SettingsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun Section(title: String) {
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HorizontalDivider()
+    SectionLabel(title)
+    HairLine()
+}
+
+/**
+ * The value with its unit on it, because a bare number is a number without a meaning. The dose
+ * window is written with a plus-minus sign, since it is the same length both ways.
+ */
+private fun display(setting: SettingsStore.IntSetting, value: Int): String = when (setting) {
+    SettingsStore.IntSetting.DOSE_WINDOW -> "±" + value + " h"
+    else -> if (setting.unit.isBlank()) value.toString() else value.toString() + " " + setting.unit
 }
 
 @Composable
@@ -195,32 +199,32 @@ private fun Number(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(setting.label, style = MaterialTheme.typography.bodyLarge)
-            val range = "${setting.range.first} to ${setting.range.last} ${setting.unit}".trim()
-            Text(
-                text = if (setting.note.isBlank()) range else "$range. ${setting.note}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (setting.note.isNotBlank()) {
+                Text(
+                    text = setting.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        OutlinedButton(
-            onClick = { model.nudge(setting, -1) },
-            modifier = Modifier.size(44.dp),
-            contentPadding = PaddingValues(0.dp),
-        ) { Text("−") }
-        Text(
-            text = "$value",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.width(52.dp).padding(horizontal = 6.dp),
+        Stepper(
+            value = display(setting, value),
+            onDecrease = { model.nudge(setting, -1) },
+            onIncrease = { model.nudge(setting, 1) },
+            decreaseLabel = "Less",
+            increaseLabel = "More",
         )
-        OutlinedButton(
-            onClick = { model.nudge(setting, 1) },
-            modifier = Modifier.size(44.dp),
-            contentPadding = PaddingValues(0.dp),
-        ) { Text("+") }
     }
 }
+
+/*
+ * There is no size-reference row here any more. What a pill is measured against is not a setting
+ * (user, 2026-12-04): it is asked on the screen that sends somebody to the camera, where the card
+ * or the coin is in their hand, rather than chosen once in here and stale by the next photograph.
+ * See SizeReferencePicker.
+ */
 
 @Composable
 private fun Toggle(
@@ -252,53 +256,51 @@ private fun CaregiverFields(
     caregiver: CaregiverEntity?,
     nameOnMessages: String,
     onNameOnMessages: (String) -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String) -> Unit,
 ) {
     var name by rememberSaveable(caregiver?.id) { mutableStateOf(caregiver?.name.orEmpty()) }
     var number by rememberSaveable(caregiver?.id) {
         mutableStateOf(caregiver?.mobileNumber.orEmpty())
     }
-    var email by rememberSaveable(caregiver?.id) { mutableStateOf(caregiver?.email.orEmpty()) }
-
+    // A card each, because these are two different people and a flat column of fields read as
+    // though it were asking twice about the same one (user, 2026-12-05).
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-            value = nameOnMessages,
-            onValueChange = onNameOnMessages,
-            label = { Text("Your name, on every message") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = "A caregiver may be looking after more than one person, so every message " +
-                "starts with this.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Caregiver's name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = number,
-            onValueChange = { number = it },
-            label = { Text("Mobile number") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text("Email, if you want one") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedButton(
-            onClick = { onSave(name, number, email) },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            enabled = name.isNotBlank() && number.isNotBlank(),
-        ) { Text("Save") }
+        QuietCard {
+            SectionLabel("You")
+            OutlinedTextField(
+                value = nameOnMessages,
+                onValueChange = onNameOnMessages,
+                label = { Text("Your name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "A caregiver may be looking after more than one person, so every message " +
+                    "starts with this.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        QuietCard {
+            SectionLabel("Your caregiver")
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Caregiver's name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = number,
+                onValueChange = { number = it },
+                label = { Text("Mobile number") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PrimaryButton(
+                label = "Save",
+                enabled = name.isNotBlank() && number.isNotBlank(),
+            ) { onSave(name, number) }
+        }
     }
 }

@@ -8,6 +8,8 @@ import com.dosed.DosedApp
 import com.dosed.data.db.entities.AlarmStateEntity
 import com.dosed.data.db.entities.DoseEventEntity
 import com.dosed.data.db.entities.DoseLineEntity
+import androidx.room.withTransaction
+import com.dosed.data.settings.Settings
 import com.dosed.domain.DoseSchedule
 import com.dosed.domain.DoseStatus
 import com.dosed.domain.DoseTimeFormat
@@ -36,7 +38,7 @@ class DoseCoordinator(private val app: DosedApp) {
             DoseSchedule.SlotSpec(it.id, it.minuteOfDay, it.daysOfWeek)
         }
 
-        closePastDoses(now)
+        closePastDoses(now, settings)
 
         if (slots.isEmpty()) {
             cancelWake()
@@ -47,9 +49,18 @@ class DoseCoordinator(private val app: DosedApp) {
         val live = occurrences.filter { it.isLiveAt(now) }
 
         for (occurrence in live) {
-            val event = openIfNeeded(occurrence)
+            val event = openIfNeeded(occurrence) ?: continue
             if (event.status != DoseStatus.OPEN) continue
-            if (now >= occurrence.dueAt) soundFor(event, occurrence, settings.alarmSoundUri, settings.fullScreenAlarm)
+            if (now >= occurrence.dueAt) {
+                soundFor(
+                    event,
+                    occurrence,
+                    settings.alarmSoundUri,
+                    settings.fullScreenAlarm,
+                    settings.alertDelayMinutes,
+                    settings.setupSeen,
+                )
+            }
         }
 
         scheduleNextWake(occurrences, live, now, settings.alertDelayMinutes)
@@ -60,16 +71,22 @@ class DoseCoordinator(private val app: DosedApp) {
      * finish, which is seconds; the dose screen merely being open is not a hold, because an
      * unbounded one would be this invariant with a hole in it (SPEC.md section 2).
      */
-    private suspend fun closePastDoses(now: Instant) {
+    private suspend fun closePastDoses(now: Instant, settings: Settings) {
         val log = app.database.doseLog()
         for (event in log.openList()) {
-            val state = log.alarmState(event.id) ?: continue
-            if (now.toEpochMilli() < state.missedCutoffUtcMillis) continue
+            // Not `?: continue`. The cutoff is a rule about the dose time, and a dose whose
+            // alarm_state row has gone still has a dose time (audit, 2026-11-30).
+            val cutoff = DoseSchedule.missedCutoff(
+                scheduledUtcMillis = event.scheduledUtcMillis,
+                storedCutoffUtcMillis = log.alarmState(event.id)?.missedCutoffUtcMillis,
+                settings = settings.windows,
+            )
+            if (now.toEpochMilli() < cutoff) continue
 
             log.close(
                 id = event.id,
                 status = DoseStatus.MISSED,
-                closedUtcMillis = state.missedCutoffUtcMillis,
+                closedUtcMillis = cutoff,
                 clearedByHand = false,
                 checkVerdict = null,
                 photoPath = null,
@@ -81,25 +98,35 @@ class DoseCoordinator(private val app: DosedApp) {
     }
 
     /** A dose that is live has a row from the moment it opens, so it can be cleared early. */
-    private suspend fun openIfNeeded(occurrence: DoseSchedule.Occurrence): DoseEventEntity {
+    /**
+     * The event, its live state and its expectation go in together or not at all.
+     *
+     * Three separate writes could be interrupted between any two of them, and the orphan that
+     * left behind was an open dose with no cutoff, which never closed (audit, 2026-11-30). The
+     * cutoff can now be recomputed, so this is belt and braces, and it costs one transaction.
+     */
+    private suspend fun openIfNeeded(occurrence: DoseSchedule.Occurrence): DoseEventEntity? {
         val log = app.database.doseLog()
         log.eventFor(occurrence.slotId, occurrence.dueAt.toEpochMilli())?.let { return it }
 
-        val id = log.insertEvent(
-            DoseEventEntity(
-                slotId = occurrence.slotId,
-                scheduledUtcMillis = occurrence.dueAt.toEpochMilli(),
-            ),
-        )
-        log.putAlarmState(
-            AlarmStateEntity(
-                eventId = id,
-                missedCutoffUtcMillis = occurrence.closesAt.toEpochMilli(),
-                nextAlarmUtcMillis = occurrence.dueAt.toEpochMilli(),
-            ),
-        )
-        writeExpectation(id, occurrence)
-        return log.event(id)!!
+        val id = app.database.withTransaction {
+            val eventId = log.insertEvent(
+                DoseEventEntity(
+                    slotId = occurrence.slotId,
+                    scheduledUtcMillis = occurrence.dueAt.toEpochMilli(),
+                ),
+            )
+            log.putAlarmState(
+                AlarmStateEntity(
+                    eventId = eventId,
+                    missedCutoffUtcMillis = occurrence.closesAt.toEpochMilli(),
+                    nextAlarmUtcMillis = occurrence.dueAt.toEpochMilli(),
+                ),
+            )
+            writeExpectation(eventId, occurrence)
+            eventId
+        }
+        return log.event(id)
     }
 
     /**
@@ -126,7 +153,18 @@ class DoseCoordinator(private val app: DosedApp) {
         occurrence: DoseSchedule.Occurrence,
         soundUri: String?,
         fullScreen: Boolean,
+        delayMinutes: Int,
+        setupSeen: Boolean,
     ) {
+        // Nothing sounds until setup has been through once. An alarm for a dose that was never
+        // configured is an alarm with no right answer (user, 2026-12-04).
+        if (!setupSeen) return
+
+        // And no dose sounds while it still contains a medicine with no reference photograph.
+        // The check cannot pass without one, so the only way to clear it would be by hand, every
+        // time, which is not an alarm anybody can act on. Today says which medicines these are.
+        if (app.database.medicines().unphotographedIn(occurrence.slotId) > 0) return
+
         val state = app.database.doseLog().alarmState(event.id) ?: return
         val now = Instant.now()
 
@@ -164,6 +202,9 @@ class DoseCoordinator(private val app: DosedApp) {
             soundUri = soundUri,
             awayFromHome = app.home.isAwayFromHome(),
             fullScreen = fullScreen,
+            // What the delay action will actually do, floored the same way the receiver floors
+            // it: the button may not promise a shorter wait than it takes.
+            delayMinutes = delayMinutes.coerceAtLeast(DoseSchedule.MINIMUM_REPEAT_MINUTES),
         )
     }
 
@@ -257,5 +298,8 @@ private fun com.dosed.data.db.entities.MedicationEntity.toDomain() = com.dosed.d
     form = form,
     requiresImage = requiresImage,
     endsOn = validUntilEpochDay?.let(java.time.LocalDate::ofEpochDay),
+    courseDays = courseDays,
+    courseStartedOn = courseStartedEpochDay?.let(java.time.LocalDate::ofEpochDay),
+    refillsBy = refillsByEpochDay?.let(java.time.LocalDate::ofEpochDay),
     active = active,
 )

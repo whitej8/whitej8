@@ -52,7 +52,7 @@ class LogCsvTest {
             zone,
         )
 
-        assertTrue(csv, csv.contains("Cleared by hand"))
+        assertTrue(csv, csv.contains("Taken, manual review"))
         assertTrue(csv, csv.contains("2 Metformin matched, 1 expected."))
     }
 

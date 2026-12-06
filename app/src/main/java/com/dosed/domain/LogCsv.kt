@@ -54,7 +54,9 @@ object LogCsv {
     fun label(status: DoseStatus): String = when (status) {
         DoseStatus.OPEN -> "Open"
         DoseStatus.TAKEN -> "Taken"
-        DoseStatus.CLEARED_BY_HAND -> "Cleared by hand"
+        // Not "cleared by hand", which sounds like a failure got waved through. The person
+        // looked at the pills and said they were right, which is a review (user, 2026-12-02).
+        DoseStatus.CLEARED_BY_HAND -> "Taken, manual review"
         DoseStatus.MISSED -> "Missed"
         DoseStatus.RECORDED_LATE -> "Recorded late"
     }

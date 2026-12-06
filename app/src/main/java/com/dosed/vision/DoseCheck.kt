@@ -27,6 +27,13 @@ object DoseCheck {
         val medicineId: Long,
         val name: String,
         val faces: List<Descriptor>,
+        /**
+         * How big this pill really is, from a reference photographed next to a card.
+         *
+         * Null when no card was in that photograph, which means this medicine's size was never
+         * recorded and no size check can be made against it. Reported, never assumed.
+         */
+        val size: SizeCheck.Known? = null,
         /** Medicines this one cannot be told apart from. Checked by combined count. */
         val lookalikeIds: Set<Long> = emptySet(),
     )
@@ -36,19 +43,44 @@ object DoseCheck {
         data object YouDosed : Verdict
 
         /**
-         * Anything else. [problem] is what could not be matched, by name where there is a name,
-         * and [fix] is the one change that would put it right.
+         * Anything else.
+         *
+         * [headline] names the kind of failure in two words, [problem] states it flatly, and
+         * [fix] is the instruction. The register is deliberate: this is a dosing error, not a
+         * conversation, and wording that softens it ("something is not right") reads as a glitch
+         * in the app rather than a problem with the pills in the hand (user, 2026-11-30).
          */
-        data class NotRight(val problem: String, val fix: String) : Verdict {
+        data class NotRight(
+            val problem: String,
+            val fix: String,
+            val headline: String = DOSAGE_ERROR,
+        ) : Verdict {
             val spoken: String get() = if (fix.isBlank()) problem else "$problem $fix"
         }
     }
+
+    /** The wrong pills are in the hand. */
+    const val DOSAGE_ERROR = "Dosage Error!"
+
+    /** The camera could not produce something the check can read. */
+    const val PHOTO_ERROR = "Photo Error!"
+
+    /** Nothing is wrong with the dose: the app has not been given what it needs yet. */
+    const val SETUP_NEEDED = "Setup Needed"
 
     data class Outcome(
         val verdict: Verdict,
         /** False when the embedder was not on the phone, so the screen can say which path ran. */
         val usedEmbedder: Boolean,
         val regionsFound: Int,
+        /**
+         * Whether the sizes were actually checked.
+         *
+         * False means no scale could be established: no card in the frame, and fewer than two
+         * pills whose true size is on record. The dose is not failed for that, but the screen
+         * says so, because a pass that did not check size is not the same as one that did.
+         */
+        val sizeChecked: Boolean = false,
     )
 
     /**
@@ -69,7 +101,11 @@ object DoseCheck {
         // Exposure and glare first, then blur, because finding the pills needs light.
         when (val quality = QualityGate.check(pixels)) {
             is QualityGate.Result.Poor ->
-                return Outcome(Verdict.NotRight(quality.problem, quality.fix), embedderAvailable, 0)
+                return Outcome(
+                    Verdict.NotRight(quality.problem, quality.fix, PHOTO_ERROR),
+                    embedderAvailable,
+                    0,
+                )
 
             QualityGate.Result.Fine -> Unit
         }
@@ -77,8 +113,9 @@ object DoseCheck {
         if (enrolled.isEmpty()) {
             return Outcome(
                 Verdict.NotRight(
-                    "There is nothing to compare these against yet.",
+                    "No reference photos for these medicines.",
                     "Take the reference photos first.",
+                    SETUP_NEEDED,
                 ),
                 embedderAvailable,
                 0,
@@ -87,12 +124,14 @@ object DoseCheck {
 
         val lab = LabImage(pixels)
         val expectedCount = expected.sumOf { it.count }
-        val regions = Segmenter.regions(lab, expectedCount)
+        // Less the card, which is in the frame on purpose now and is not a pill.
+        val regions = CaptureGate.pills(lab, Segmenter.regions(lab, expectedCount))
         if (regions.isEmpty()) {
             return Outcome(
                 Verdict.NotRight(
-                    "No pills could be made out.",
-                    "Put them on a surface that is not the same colour as they are.",
+                    "No pills found in the photo.",
+                    "Put them on a plain surface and try again.",
+                    PHOTO_ERROR,
                 ),
                 embedderAvailable,
                 0,
@@ -104,6 +143,8 @@ object DoseCheck {
 
         // 1. Fill by match, against the whole enrolled set.
         val matchedTo = HashMap<Long, Int>()
+        // Which region was matched to which medicine, kept for the size check in step 5.
+        val matchedRegions = mutableListOf<Pair<Long, Segmenter.Region>>()
         val unattempted = mutableListOf<Pair<Segmenter.Region, Descriptor>>()
         var unknown = 0
 
@@ -117,8 +158,10 @@ object DoseCheck {
             when {
                 best == null || distance == null -> unknown++
 
-                distance <= Distance.CONFIDENT ->
+                distance <= Distance.CONFIDENT -> {
                     matchedTo[best.first.medicineId] = (matchedTo[best.first.medicineId] ?: 0) + 1
+                    matchedRegions += best.first.medicineId to region
+                }
 
                 // Not close to anything, but small or cut off at the edge: the matcher could not
                 // properly attempt it, so elimination may still account for it.
@@ -158,12 +201,12 @@ object DoseCheck {
         // 3. Quantity, in both directions.
         shortfalls.firstOrNull()?.let { (line, missing) ->
             val problem = if (missing == line.count) {
-                "${line.name} not matched."
+                "${line.name} missing."
             } else {
-                "Only ${line.count - missing} of ${line.count} ${line.name} matched."
+                "${line.name} dosage short: ${line.count - missing} of ${line.count}."
             }
             return Outcome(
-                Verdict.NotRight(problem, "Check the handful against the list."),
+                Verdict.NotRight(problem, "Please check your dosage and try again."),
                 embedderAvailable,
                 regions.size,
             )
@@ -174,8 +217,8 @@ object DoseCheck {
             if (matched > line.count) {
                 return Outcome(
                     Verdict.NotRight(
-                        "$matched ${line.name} matched, ${line.count} expected.",
-                        "Put one back.",
+                        "${line.name} dosage exceeded: $matched, ${line.count} expected.",
+                        "Please check your dosage and try again.",
                     ),
                     embedderAvailable,
                     regions.size,
@@ -188,7 +231,10 @@ object DoseCheck {
         matchedTo.keys.firstOrNull { it !in expectedIds }?.let { strayId ->
             val name = enrolled.first { it.medicineId == strayId }.name
             return Outcome(
-                Verdict.NotRight("$name is not in the $doseName dose.", "Put it back."),
+                Verdict.NotRight(
+                    "$name is not in the $doseName dose.",
+                    "Please remove it and try again.",
+                ),
                 embedderAvailable,
                 regions.size,
             )
@@ -199,15 +245,44 @@ object DoseCheck {
         if (unknown > 0) {
             return Outcome(
                 Verdict.NotRight(
-                    "Something here is not one of your medicines.",
-                    "Take it out.",
+                    "Unidentified item.",
+                    "Please remove it and try again.",
                 ),
                 embedderAvailable,
                 regions.size,
             )
         }
 
-        return Outcome(Verdict.YouDosed, embedderAvailable, regions.size)
+        // 5. Size, last of all, and only on pills that have already been accepted as the right
+        // pills. Nobody cares how many millimetres across a levetiracetam is; what has to hold is
+        // that it is the right size next to the lamotrigine beside it (user, 2026-12-04).
+        val candidates = matchedRegions
+            // A blob of touching pills was reported as several regions sharing one bounding box,
+            // so none of them is a measurement of one pill.
+            .filterNot { (_, region) -> region.split }
+            .map { (medicineId, region) ->
+                val medicine = enrolled.first { it.medicineId == medicineId }
+                SizeCheck.Candidate(
+                    name = medicine.name,
+                    seen = SizeCheck.Measured(region.longSide, region.shortSide),
+                    known = medicine.size,
+                )
+            }
+
+        return when (val size = SizeCheck.check(candidates, CardScale.find(lab)?.mmPerPixel)) {
+            is SizeCheck.Verdict.Disagrees -> Outcome(
+                Verdict.NotRight(size.because, "Please check your dosage and try again."),
+                embedderAvailable,
+                regions.size,
+                sizeChecked = true,
+            )
+
+            SizeCheck.Verdict.Agrees ->
+                Outcome(Verdict.YouDosed, embedderAvailable, regions.size, sizeChecked = true)
+
+            SizeCheck.Verdict.NotKnown ->
+                Outcome(Verdict.YouDosed, embedderAvailable, regions.size, sizeChecked = false)
+        }
     }
 
     /** Lookalikes are checked by combined count, because they cannot be separated. */

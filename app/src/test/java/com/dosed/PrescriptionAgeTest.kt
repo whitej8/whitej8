@@ -4,6 +4,7 @@ import com.dosed.domain.MedicationForm
 import com.dosed.domain.PrescriptionParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -52,6 +53,31 @@ class PrescriptionAgeTest {
 
         assertTrue(medicine.looksFinished(today))
         assertEquals("Prescription expired 8 May 2024", medicine.finishedReason(today))
+    }
+
+    @Test
+    fun `a lapsed refill date is left to the supply arithmetic`() {
+        // Not finished on its own: without it there is nothing here but a date and a bottle
+        // size, and the generous margin below is what decides. A chronic medicine renewed
+        // without the export saying so looks exactly like this (user, 2026-12-02).
+        val recent = dated(
+            prescribedOn = LocalDate.of(2026, 9, 1),
+            daySupply = 30,
+            refills = 0,
+            refillsUntil = LocalDate.of(2026, 11, 1),
+        )
+        assertFalse(recent.looksFinished(today))
+        assertNull(recent.endsOn())
+
+        // Years past its supply, refills long lapsed: finished by the arithmetic, not by the
+        // refill line.
+        val old = dated(
+            prescribedOn = LocalDate.of(2023, 1, 1),
+            daySupply = 30,
+            refills = 0,
+            refillsUntil = LocalDate.of(2023, 4, 1),
+        )
+        assertTrue(old.looksFinished(today))
     }
 
     @Test
@@ -108,11 +134,13 @@ class PrescriptionAgeTest {
             Prescribed December 1, 2025
             Day supply 90
             """.trimIndent(),
+            today,
         )
 
-        // Left out entirely, not imported and switched off (SPEC.md section 7), and the import
-        // reports what it dropped rather than dropping it silently.
+        // Left out entirely, not imported and switched off (SPEC.md section 7), and skipped
+        // quietly: an expired prescription is not a medicine, so it is not news either
+        // (user, 2026-11-29).
         assertEquals(listOf("levETIRAcetam"), result.medicines.map { it.name })
-        assertTrue(result.warnings.any { it.contains("expired") })
+        assertFalse(result.warnings.toString(), result.warnings.any { it.contains("expired") })
     }
 }

@@ -70,11 +70,6 @@ object ImportPlan {
      * actually stated rather than on an hour the app invented, and every one of them is editable
      * (SPEC.md sections 3 and 8).
      */
-    fun spread(count: Int, firstMinuteOfDay: Int): List<Int> {
-        if (count <= 1) return listOf(firstMinuteOfDay)
-        val gap = MINUTES_IN_DAY / count
-        return (0 until count).map { (firstMinuteOfDay + it * gap) % MINUTES_IN_DAY }
-    }
-
-    private const val MINUTES_IN_DAY = 24 * 60
+    fun spread(count: Int, firstMinuteOfDay: Int): List<Int> =
+        EvenSplit.evenlyFrom(firstMinuteOfDay, count)
 }

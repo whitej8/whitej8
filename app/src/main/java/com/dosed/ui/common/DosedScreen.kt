@@ -3,10 +3,13 @@ package com.dosed.ui.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,13 +36,15 @@ import androidx.compose.ui.unit.dp
  * [scrollable] is on by default for the same reason: a screen taller than the viewport that
  * cannot scroll loses whatever is past the bottom, and which screens those are depends on the
  * phone rather than on the design.
+ *
+ * The hamburger is at the **top right**, where a thumb is, and the title keeps the left edge to
+ * itself so that nothing competes with it.
  */
 @Composable
 fun DosedScreen(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    /** The hamburger at the top left of Today, which is the one way in to everything else. */
     menu: (() -> Unit)? = null,
     scrollable: Boolean = true,
     content: @Composable () -> Unit,
@@ -47,29 +52,27 @@ fun DosedScreen(
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
-                if (menu != null) {
-                    IconButton(onClick = menu) {
-                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
-                    }
+                    Spacer(Modifier.size(4.dp))
                 }
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(
-                        start = if (onBack == null && menu == null) 12.dp else 4.dp,
-                        top = 8.dp,
-                        bottom = 8.dp,
-                        end = 12.dp,
-                    ),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
                 )
+                if (menu != null) {
+                    IconButton(onClick = menu, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    }
+                }
             }
 
             // weight(1f) so the body gets the height that is left rather than the height it
@@ -78,11 +81,13 @@ fun DosedScreen(
             val body = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
                 .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
 
-            Column(modifier = body, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = body, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 content()
+                // Nothing ever ends flush with the navigation bar.
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

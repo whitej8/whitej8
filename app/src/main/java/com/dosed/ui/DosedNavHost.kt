@@ -2,6 +2,12 @@ package com.dosed.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.dosed.DosedApp
+import com.dosed.data.settings.SettingsStore
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -17,13 +23,34 @@ import com.dosed.ui.screens.HomePlaceScreen
 import com.dosed.ui.screens.ImportScreen
 import com.dosed.ui.screens.MedicineScreen
 import com.dosed.ui.screens.OrganizerScreen
+import com.dosed.ui.screens.PillBoxScreen
+import com.dosed.ui.screens.PrescriptionsScreen
 import com.dosed.ui.screens.ReferenceWizardScreen
 import com.dosed.ui.screens.SettingsScreen
 import com.dosed.ui.screens.SetupScreen
 import com.dosed.ui.screens.TodayScreen
+import kotlinx.coroutines.launch
 
+/**
+ * Where the app opens.
+ *
+ * **Until setup has been through once, it opens on the wizard.** A first launch that lands on
+ * Today shows a screen with nothing on it, and nothing on that screen says a wizard exists: the
+ * previous build hid setup behind a menu row and it was never found (SPEC.md section 14).
+ */
 @Composable
 fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
+    val app = LocalContext.current.applicationContext as DosedApp
+    // Null while it is being read: the host waits rather than opening Today and jumping.
+    val setupSeen by produceState<Boolean?>(initialValue = null) {
+        value = app.settings.current().setupSeen
+    }
+    val start = when (setupSeen) {
+        null -> return
+        true -> Destinations.TODAY
+        false -> Destinations.SETUP
+    }
+
     val navController = rememberNavController()
     val back: () -> Unit = { navController.popBackStack() }
 
@@ -34,7 +61,7 @@ fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
         onDoseOpened()
     }
 
-    NavHost(navController = navController, startDestination = Destinations.TODAY) {
+    NavHost(navController = navController, startDestination = start) {
 
         composable(Destinations.TODAY) {
             TodayScreen(onOpen = { route -> navController.navigate(route) })
@@ -47,13 +74,30 @@ fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
             MedicationsScreen(onBack = back, onOpen = { route -> navController.navigate(route) })
         }
         composable(Destinations.SETUP) {
-            SetupScreen(onBack = back, onOpen = { route -> navController.navigate(route) })
+            val scope = rememberCoroutineScope()
+            SetupScreen(
+                // Finished or left, it counts as seen either way: a wizard that reappears every
+                // launch until it is completed is a wizard that gets fought with.
+                onBack = {
+                    scope.launch {
+                        app.settings.setBoolean(SettingsStore.BooleanSetting.SETUP_SEEN, true)
+                    }
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Destinations.TODAY) {
+                            popUpTo(Destinations.SETUP) { inclusive = true }
+                        }
+                    }
+                },
+                onOpen = { route -> navController.navigate(route) },
+            )
         }
         // The import lands on the dose editor rather than back on Today: what it proposed is a
         // proposal, and the times and the groups are set there before anything is reminded about.
         composable(Destinations.IMPORT) {
             ImportScreen(
                 onBack = back,
+                // Nothing to import from: the one-medicine screen is where it is typed in.
+                onTypeOneIn = { navController.navigate(Destinations.MEDICINE_NEW) },
                 onDone = {
                     navController.navigate(Destinations.DOSE_TIMES) {
                         popUpTo(Destinations.IMPORT) { inclusive = true }
@@ -64,6 +108,10 @@ fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
         composable(Destinations.DOSE_TIMES) { DosesScreen(onBack = back) }
         composable(Destinations.REFERENCE_PHOTOS) { ReferenceWizardScreen(onBack = back) }
         composable(Destinations.ORGANIZER) { OrganizerScreen(onBack = back) }
+        composable(Destinations.PILL_BOX) { PillBoxScreen(onBack = back) }
+        composable(Destinations.PRESCRIPTIONS) {
+            PrescriptionsScreen(onBack = back, onOpen = { route -> navController.navigate(route) })
+        }
         composable(Destinations.HISTORY) { HistoryScreen(onBack = back) }
         composable(Destinations.EXPORT) {
             ExportScreen(onBack = back, onOpen = { route -> navController.navigate(route) })

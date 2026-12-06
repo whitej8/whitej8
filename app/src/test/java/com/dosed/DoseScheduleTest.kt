@@ -2,7 +2,9 @@ package com.dosed
 
 import com.dosed.domain.DoseSchedule
 import com.dosed.domain.DoseSchedule.SlotSpec
+import com.dosed.domain.ScheduleWarning
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,33 +26,41 @@ class DoseScheduleTest {
     private val evening = SlotSpec(id = 2, minuteOfDay = 21 * 60)
 
     @Test
-    fun `a dose opens an hour early and closes four hours before the next`() {
+    fun `a dose opens four hours early and closes four hours late`() {
         val occurrence = DoseSchedule.occurrences(listOf(morning, evening), at(12), zone)
             .first { it.slotId == 1L && it.dueAt == at(9) }
 
-        assertEquals(at(8), occurrence.opensAt)
-        assertEquals(at(17), occurrence.closesAt)
+        assertEquals(at(5), occurrence.opensAt)
+        assertEquals(at(13), occurrence.closesAt)
     }
 
     @Test
     fun `what is live is what can be cleared now`() {
         val slots = listOf(morning, evening)
 
-        assertTrue(DoseSchedule.live(slots, at(7, 30), zone).isEmpty())
-        assertEquals(listOf(1L), DoseSchedule.live(slots, at(8, 1), zone).map { it.slotId })
-        assertEquals(listOf(1L), DoseSchedule.live(slots, at(16, 59), zone).map { it.slotId })
-        assertTrue(DoseSchedule.live(slots, at(17, 1), zone).none { it.slotId == 1L })
+        assertTrue(DoseSchedule.live(slots, at(4, 30), zone).isEmpty())
+        assertEquals(listOf(1L), DoseSchedule.live(slots, at(5, 1), zone).map { it.slotId })
+        assertEquals(listOf(1L), DoseSchedule.live(slots, at(12, 59), zone).map { it.slotId })
+        assertTrue(DoseSchedule.live(slots, at(13, 1), zone).none { it.slotId == 1L })
     }
 
     @Test
-    fun `one photo can never clear two doses`() {
-        // Forty minutes apart: the windows meet exactly and never overlap.
-        val slots = listOf(SlotSpec(1, 9 * 60), SlotSpec(2, 9 * 60 + 40))
+    fun `a sane day never has two doses open at once`() {
+        val slots = listOf(morning, evening)
 
         for (minute in 0 until 1440) {
             val live = DoseSchedule.live(slots, day.atStartOfDay(zone).plusMinutes(minute.toLong()).toInstant(), zone)
             assertTrue("two doses were live at minute $minute", live.size <= 1)
         }
+    }
+
+    @Test
+    fun `dose times closer than two windows are open together, which is the warned about case`() {
+        // Forty minutes apart with a four hour window either side: both are open for most of the day.
+        val slots = listOf(SlotSpec(1, 9 * 60), SlotSpec(2, 9 * 60 + 40))
+
+        assertEquals(2, DoseSchedule.live(slots, at(9, 20), zone).size)
+        assertNotNull(ScheduleWarning.crowding(9 * 60 + 40, listOf(9 * 60)))
     }
 
     @Test
@@ -68,7 +78,7 @@ class DoseScheduleTest {
         val occurrence = DoseSchedule.occurrences(listOf(morning, evening), at(9), zone)
             .first { it.dueAt == at(9) }
 
-        assertNull(DoseSchedule.nextRepeat(occurrence, at(16, 55), 10))
+        assertNull(DoseSchedule.nextRepeat(occurrence, at(12, 55), 10))
     }
 
     @Test
@@ -95,13 +105,12 @@ class DoseScheduleTest {
     fun `the next wake is the soonest thing that has to happen`() {
         val slots = listOf(morning, evening)
 
-        // At 07:00 the next thing is the morning dose opening at 08:00.
-        assertEquals(at(8), DoseSchedule.nextWake(slots, at(7), zone))
+        // At 04:00 the next thing is the morning dose opening at 05:00.
+        assertEquals(at(5), DoseSchedule.nextWake(slots, at(4), zone))
         // At 08:30 it is the dose itself.
         assertEquals(at(9), DoseSchedule.nextWake(slots, at(8, 30), zone))
-        // At 10:00 it is the evening dose opening at 20:00, before the morning cutoff at 17:00?
-        // No: the cutoff comes first, and that is what closes the dose.
-        assertEquals(at(17), DoseSchedule.nextWake(slots, at(10), zone))
+        // At 10:00 it is that dose closing at 13:00, before the evening one opens at 17:00.
+        assertEquals(at(13), DoseSchedule.nextWake(slots, at(10), zone))
     }
 
     @Test

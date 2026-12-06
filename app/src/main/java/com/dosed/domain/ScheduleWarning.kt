@@ -1,20 +1,16 @@
 package com.dosed.domain
 
 /**
- * What to say when a dose time would crowd its neighbour.
+ * What to say when two dose times are close enough that their windows overlap.
  *
- * The person may always confirm: a schedule the app refuses to accept is a schedule that gets
- * kept on paper instead. So this states the consequence worked out from section 3's own
- * arithmetic rather than objecting in the abstract, and then gets out of the way (SPEC.md
- * section 8).
+ * With one window either side of every dose time, two times this close are not merely crowded:
+ * **both doses are open at the same time**, so one handful could clear either of them and a dose
+ * could be taken twice. That is the risk worth naming, and it is named rather than hinted at.
+ *
+ * The person may always confirm. A schedule the app refuses to accept is a schedule that gets
+ * kept on paper instead (SPEC.md section 8).
  */
 object ScheduleWarning {
-
-    /**
-     * Warn below an hour, because that is where the windows begin to touch and where the minimum
-     * live window starts to bind. Section 20 holds this open; this is the proposed value.
-     */
-    const val WARN_BELOW_MINUTES = 60
 
     fun crowding(
         newMinuteOfDay: Int,
@@ -25,45 +21,35 @@ object ScheduleWarning {
         if (others.isEmpty()) return null
 
         val new = wrap(newMinuteOfDay)
-        val all = (others + new).sorted()
-        val index = all.indexOf(new)
-        val previous = all[(index - 1 + all.size) % all.size]
-        val next = all[(index + 1) % all.size]
+        val nearest = others.minByOrNull { DoseWindows.gapBetween(it, new) } ?: return null
+        val gap = DoseWindows.gapBetween(nearest, new)
+        if (gap >= settings.windowMinutes * 2) return null
 
-        val gapBefore = ringGap(previous, new)
-        val gapAfter = ringGap(new, next)
-        if (minOf(gapBefore, gapAfter) >= WARN_BELOW_MINUTES) return null
-
-        val windows = DoseWindows.windows(all, settings)
-        return if (gapBefore <= gapAfter) {
-            val squeezed = windows.first { it.minuteOfDay == previous }
-            "That is ${minutes(gapBefore)} after the ${DoseTimeFormat.label(previous)} dose. " +
-                "The ${DoseTimeFormat.label(previous)} dose would get a " +
-                "${span(squeezed.liveMinutes)} window, and would close exactly as " +
-                "${DoseTimeFormat.label(new)} opens."
-        } else {
-            val squeezed = windows.first { it.minuteOfDay == new }
-            "That is ${minutes(gapAfter)} before the ${DoseTimeFormat.label(next)} dose, so " +
-                "${DoseTimeFormat.label(new)} would get a ${span(squeezed.liveMinutes)} window."
-        }
+        val overlap = (settings.windowMinutes * 2) - gap
+        return "Both doses would be open at the same time. " +
+            "${DoseTimeFormat.label(nearest)} and ${DoseTimeFormat.label(new)} are " +
+            "${spell(gap)} apart, so their windows overlap for ${spell(overlap)} and one " +
+            "handful could clear either of them."
     }
 
-    private fun minutes(value: Int): String = when {
-        value < 60 -> "$value minute${if (value == 1) "" else "s"}"
-        value % 60 == 0 -> "${value / 60} hour${if (value == 60) "" else "s"}"
-        else -> "${value / 60} h ${value % 60} min"
+    /** The headline above it, short enough to read at a glance. */
+    fun headline(
+        newMinuteOfDay: Int,
+        existing: List<Int>,
+        settings: DoseWindows.Settings = DoseWindows.Settings(),
+    ): String? {
+        val others = existing.map(::wrap).distinct().filterNot { it == wrap(newMinuteOfDay) }
+        val nearest = others.minByOrNull { DoseWindows.gapBetween(it, wrap(newMinuteOfDay)) }
+            ?: return null
+        val gap = DoseWindows.gapBetween(nearest, wrap(newMinuteOfDay))
+        if (gap >= settings.windowMinutes * 2) return null
+        return "${spell(gap)} apart"
     }
 
-    /** The same length used before a noun: "a 30 minute window", never "a 30 minutes window". */
-    private fun span(value: Int): String = when {
-        value < 60 -> "$value minute"
-        value % 60 == 0 -> "${value / 60} hour"
-        else -> "${value / 60} h ${value % 60} min"
-    }
-
-    private fun ringGap(from: Int, to: Int): Int {
-        val gap = wrap(to - from)
-        return if (gap == 0) DoseWindows.MINUTES_IN_DAY else gap
+    private fun spell(minutes: Int): String = when {
+        minutes < 60 -> "$minutes minute${if (minutes == 1) "" else "s"}"
+        minutes % 60 == 0 -> "${minutes / 60} hour${if (minutes == 60) "" else "s"}"
+        else -> "${minutes / 60} h ${minutes % 60} min"
     }
 
     private fun wrap(minute: Int): Int =

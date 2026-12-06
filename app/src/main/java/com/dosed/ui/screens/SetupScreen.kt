@@ -1,22 +1,20 @@
 package com.dosed.ui.screens
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.dosed.R
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,9 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.dosed.DosedApp
+import com.dosed.data.settings.SettingsStore
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dosed.ui.Destinations
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.GrantPermissions
+import com.dosed.ui.common.PrimaryButton
+import com.dosed.ui.common.QuietCard
+import com.dosed.ui.common.SectionLabel
+import com.dosed.ui.common.appViewModelFactory
 
 /**
  * One continuous wizard.
@@ -55,7 +64,11 @@ fun SetupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val next: () -> Unit = { if (step < steps.lastIndex) step++ else onBack() }
 
     when (current) {
-        Step.MEDICINES -> ImportScreen(onBack = back, onDone = next)
+        Step.MEDICINES -> ImportScreen(
+            onBack = back,
+            onDone = next,
+            onTypeOneIn = { onOpen(Destinations.MEDICINE_NEW) },
+        )
 
         Step.DOSE_TIMES -> DosesScreen(onBack = back, onContinue = next)
 
@@ -72,186 +85,179 @@ fun SetupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     }
 }
 
+/**
+ * Permissions, then the caregiver, then the medicines.
+ *
+ * Permissions used to be last, three steps after the walkthrough that photographs every pill, so
+ * on a fresh install the camera was guaranteed to be denied when that screen asked for it and the
+ * app died on the spot. Nothing else in setup works without them either: no alarm without
+ * notifications, no caregiver text without SMS (user, 2026-12-03).
+ *
+ * **The caregiver is asked for second, before the medicines** (user, 2026-12-04). It used to be
+ * fifth, after the walkthrough that photographs every pill, which is the longest step in setup by
+ * a distance. Somebody who stopped partway had an app that alarmed and checked and told nobody,
+ * and the caregiver is the only thing that turns a missed dose into somebody finding out. It is
+ * two fields, and it is now behind nothing but the permissions it needs.
+ */
 private enum class Step {
+    PERMISSIONS,
+    CAREGIVER,
     MEDICINES,
     DOSE_TIMES,
     REFERENCE_PHOTOS,
-    CAREGIVER,
     HOME,
-    PERMISSIONS,
-}
-
-@Composable
-private fun CaregiverStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) -> Unit) {
-    DosedScreen(title = "Who should be told", onBack = onBack) {
-        Text(
-            text = "When a dose is missed, or cleared without a passing check, one person gets " +
-                "a text. They can then fix whatever is actually going wrong.",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = { onOpen(com.dosed.ui.Destinations.SETTINGS) },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Set the name and number") }
-        TextButton(onClick = onNext) { Text("Later") }
-    }
-}
-
-@Composable
-private fun HomeStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) -> Unit) {
-    DosedScreen(title = "Holding a dose until you are home", onBack = onBack) {
-        Text(
-            text = "If you are out when a dose is due, Dosed can hold the alarm and sound it " +
-                "again when you get back on your own Wi-Fi. No location is read or kept.",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = { onOpen(com.dosed.ui.Destinations.HOME) },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Set home") }
-        TextButton(onClick = onNext) { Text("Skip this") }
-    }
 }
 
 /**
- * The final sweep: anything still missing, asked for here rather than as a block of switches up
- * front. Each one says what it is for, because a permission nobody understands is one that gets
- * refused.
+ * The caregiver, asked for here and saved here.
+ *
+ * It used to send the person to Settings to type it in, which is exactly the round trip the
+ * wizard exists to avoid: they landed on a screen of twenty other numbers with no way back into
+ * the flow (SPEC.md section 14).
+ *
+ * **Two cards, because two people.** The name on the messages and the caregiver's own name are
+ * both "a name" in a flat column of fields, and the step read as though it were asking twice
+ * about the same person, which is why the name was pulled out of it altogether (user,
+ * 2026-12-04, 2026-12-05). A card each, headed "You" and "Your caregiver", says whose details
+ * each field wants before either is read.
+ *
+ * **It asks for the person's own name again** (user, 2026-12-05). It was dropped as one more
+ * field to answer before the app had done anything (user, 2026-12-04), and what that left in
+ * somebody else's inbox was "Your person: 9:00 AM dose missed". A caregiver may be looking after
+ * more than one person, and a text that cannot say which one is a text they cannot act on. It is
+ * asked on this step because this is the step that decides whether any text is ever sent: skip
+ * the caregiver and the name is never wanted.
+ */
+@Composable
+private fun CaregiverStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) -> Unit) {
+    val app = LocalContext.current.applicationContext as DosedApp
+    val model: SettingsViewModel =
+        viewModel(factory = appViewModelFactory(app) { SettingsViewModel(it) })
+    val caregiver by model.caregiver.collectAsState()
+
+    var name by rememberSaveable(caregiver?.id) { mutableStateOf(caregiver?.name.orEmpty()) }
+    var number by rememberSaveable(caregiver?.id) {
+        mutableStateOf(caregiver?.mobileNumber.orEmpty())
+    }
+
+    // Whatever is already on record, so somebody coming back through setup is not asked twice.
+    val settings by model.settings.collectAsState()
+    var yours by rememberSaveable { mutableStateOf<String?>(null) }
+    val yourName = yours ?: settings.nameOnMessages
+
+    DosedScreen(title = "Caregiver", onBack = onBack) {
+        Text(
+            text = "When a dose is missed, or cleared without a passing check, your caregiver " +
+                "gets a text.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+
+        QuietCard {
+            SectionLabel("You")
+            OutlinedTextField(
+                value = yourName,
+                onValueChange = { yours = it },
+                label = { Text("Your name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "Every text leads with this, so a caregiver looking after more than one " +
+                    "person knows whose dose it is: \"Marita: 9:00 AM dose missed\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        QuietCard {
+            SectionLabel("Your caregiver")
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Caregiver's name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = number,
+                onValueChange = { number = it },
+                label = { Text("Caregiver's mobile number") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        PrimaryButton(
+            label = "Next",
+            enabled = name.isNotBlank() && number.isNotBlank() && yourName.isNotBlank(),
+        ) {
+            model.saveCaregiver(name, number)
+            model.setText(SettingsStore.TextSetting.NAME_ON_MESSAGES, yourName.trim())
+            onNext()
+        }
+        TextButton(onClick = onNext) { Text("Nobody, for now") }
+    }
+}
+
+/** The home screen itself, inside the wizard, for the same reason as the caregiver step. */
+@Composable
+private fun HomeStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) -> Unit) {
+    HomePlaceScreen(onBack = onBack, onContinue = onNext)
+}
+
+/**
+ * The first screen of the app: the icon, what it is for, and one button.
+ *
+ * Three things and nothing else. It used to open the dialogs by itself, then report every refusal
+ * in a column of banners, and explain in a line that it was doing so. All of that was text to
+ * read before the app had done anything, and somebody who needs this app may have trouble with
+ * text they do not need (user, 2026-12-04). The permissions are required, so the single button
+ * asks for them and asks again until they are there.
+ *
+ * The lock-screen alarm and the exact-alarm grant are special access rather than runtime
+ * permissions, so no dialog can ask for them and they are not in the way of the medicines. Today
+ * reports them, with the system page that grants each one (ui/common/Permissions.kt).
  */
 @Composable
 private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
-    val context = LocalContext.current
-    val app = context.applicationContext as DosedApp
-    var refresh by rememberSaveable { mutableIntStateOf(0) }
-
-    val ask = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { refresh++ }
-
-    @Suppress("UNUSED_EXPRESSION")
-    refresh
-
-    val wanted = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            add(
-                Wanted(
-                    Manifest.permission.POST_NOTIFICATIONS,
-                    "Show the dose alarm",
-                    "Without it nothing reminds you of anything.",
-                ),
-            )
-        }
-        add(
-            Wanted(
-                Manifest.permission.CAMERA,
-                "Photograph the dose",
-                "The check needs a picture of the pills.",
-            ),
-        )
-        add(
-            Wanted(
-                Manifest.permission.SEND_SMS,
-                "Text your caregiver",
-                "A text that cannot be sent is silence, and silence looks like a dose taken " +
-                    "on time.",
-            ),
-        )
-        add(
-            Wanted(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                "Tell when you are home",
-                "Android gates the name of the Wi-Fi network behind this. No location is kept.",
-            ),
-        )
-    }
-
-    val missing = wanted.filter {
-        ContextCompat.checkSelfPermission(context, it.permission) != PackageManager.PERMISSION_GRANTED
-    }
-
-    DosedScreen(title = "Anything still missing", onBack = onBack) {
-        if (missing.isEmpty()) {
-            Text(
-                text = "Everything Dosed needs has been allowed.",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        } else {
-            missing.forEach { wanted ->
-                HorizontalDivider()
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                    Text(wanted.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = wanted.why,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    DosedScreen(title = "DOSED", onBack = onBack) {
+        // The icon first, so the name in the system's dialog ("Allow DOSED bc007 to...") belongs
+        // to something already on screen (user, 2026-12-03). It is drawn on its own indigo,
+        // because the foreground is cream and would be invisible on the page.
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            Surface(
+                color = Color(0xFF343B8C),
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier.size(112.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher_fg),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = { ask.launch(missing.map { it.permission }.toTypedArray()) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) { Text("Allow these") }
-            TextButton(
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(android.net.Uri.parse("package:${app.packageName}")),
-                        )
-                    }
-                },
-            ) { Text("Open app settings") }
         }
-
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = onNext,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Get Dosed") }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "DOSED is an AI enabled medication reminder. It uses your phone's camera " +
+                "to verify you have dosed correctly. To do that it needs permission to use a " +
+                "few of your phone's features.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        // Said plainly and at full weight, not as a footnote: somebody whose medication list
+        // must not be readable needs to know that before they type it in (user, 2026-12-04).
+        Text(
+            text = "DOSED is not a secure app and does not comply with HIPAA. If you feel your " +
+                "medication list should be secured, do not use DOSED.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(8.dp))
+        GrantPermissions(onGranted = onNext)
     }
 }
-
-private data class Wanted(val permission: String, val title: String, val why: String)
 
 /**
- * The banners that catch a permission revoked later. They stay on Today rather than only in
- * setup, because a permission can go away long after anyone looks at a wizard.
+ * The permission banners live in ui/common now, so the same report and the same fix appear on
+ * Today and here rather than two of each (see ui/common/Permissions.kt).
  */
-@Composable
-fun PermissionBanners(onFix: (Array<String>) -> Unit) {
-    val context = LocalContext.current
-    val missing = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            add(Manifest.permission.POST_NOTIFICATIONS to "Dosed cannot show the dose alarm.")
-        }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            add(Manifest.permission.SEND_SMS to "Dosed cannot text your caregiver.")
-        }
-    }
-    if (missing.isEmpty()) return
-
-    missing.forEach { (permission, message) ->
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = { onFix(arrayOf(permission)) }) { Text("Fix") }
-        }
-    }
-}

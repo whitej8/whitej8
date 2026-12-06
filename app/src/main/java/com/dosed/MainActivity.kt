@@ -8,8 +8,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.dosed.ui.DosedNavHost
 import com.dosed.ui.theme.DosedTheme
+import kotlinx.coroutines.launch
 
 /**
  * The only activity.
@@ -37,6 +39,24 @@ class MainActivity : ComponentActivity() {
                     onDoseOpened = { openDoseEventId = null },
                 )
             }
+        }
+    }
+
+    /**
+     * Opening the app ends a hold for home.
+     *
+     * Somebody holding the phone with a dose waiting is somebody who can take it, so the waiting
+     * stops and the alarm sounds now. **It does not close the dose**: a hold is a delay with a
+     * condition rather than a timer, and opening the app satisfies the condition and nothing
+     * else. Clearing a dose is still I DOSED, and putting it off again is still the delay
+     * (user, 2026-12-04).
+     */
+    override fun onResume() {
+        super.onResume()
+        val app = application as DosedApp
+        lifecycleScope.launch {
+            app.home.openedTheApp()
+            app.coordinator.tick()
         }
     }
 

@@ -104,6 +104,10 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbound_messages WHERE state = 'FAILED'")
     fun failedCount(): Flow<Int>
 
+    /** One row, for the carrier's verdict on a picture message coming back later. */
+    @Query("SELECT * FROM outbound_messages WHERE id = :id")
+    suspend fun byId(id: Long): OutboundMessageEntity?
+
     @Insert
     suspend fun insert(message: OutboundMessageEntity): Long
 

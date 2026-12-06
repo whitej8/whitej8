@@ -46,6 +46,10 @@ interface MedicineDao {
     @Query("UPDATE medications SET requiresImage = :requiresImage WHERE id = :id")
     suspend fun setRequiresImage(id: Long, requiresImage: Boolean)
 
+    /** Set when the first photograph of a pill turns out not to be enough on its own. */
+    @Query("UPDATE medications SET needsBackFace = :needed WHERE id = :id")
+    suspend fun setNeedsBackFace(id: Long, needed: Boolean)
+
     // Reference photographs.
 
     @Query("SELECT * FROM med_references WHERE medicationId = :medicationId")
@@ -64,8 +68,39 @@ interface MedicineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putReference(reference: MedReferenceEntity): Long
 
-    @Query("DELETE FROM med_references WHERE medicationId = :medicationId AND face = :face")
-    suspend fun deleteReference(medicationId: Long, face: ReferenceFace)
+    @Query(
+        "DELETE FROM med_references WHERE medicationId = :medicationId AND shape = :shape " +
+            "AND face = :face",
+    )
+    suspend fun deleteReference(medicationId: Long, face: ReferenceFace, shape: Int = 0)
+
+    /**
+     * How many medicines in this dose time still have no reference photograph.
+     *
+     * A dose containing one of these cannot pass its check, because there is nothing to match
+     * against, so sounding an alarm for it offers no way out but clearing it by hand. At 8 AM
+     * the alarm went off for a dose whose pills had never been photographed, which made it
+     * impossible to clear properly (user, 2026-12-04).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM medications m
+        INNER JOIN dose_slot_items i ON i.medicationId = m.id
+        WHERE i.slotId = :slotId AND m.active = 1 AND m.requiresImage = 1
+          AND (
+                SELECT COUNT(*) FROM med_references r
+                WHERE r.medicationId = m.id AND r.shape = 0
+              ) < (CASE WHEN m.needsBackFace = 1 THEN 2 ELSE 1 END)
+        """,
+    )
+    suspend fun unphotographedIn(slotId: Long): Int
+
+    /** Every shape this medicine has been photographed in, lowest first. */
+    @Query("SELECT DISTINCT shape FROM med_references WHERE medicationId = :medicationId ORDER BY shape")
+    suspend fun shapesOf(medicationId: Long): List<Int>
+
+    @Query("DELETE FROM med_references WHERE medicationId = :medicationId AND shape = :shape")
+    suspend fun deleteShape(medicationId: Long, shape: Int)
 
     /**
      * Which medicines in a dose are still missing a face. Reference photos are required for any
@@ -76,7 +111,10 @@ interface MedicineDao {
         SELECT DISTINCT m.* FROM medications m
         INNER JOIN dose_slot_items i ON i.medicationId = m.id
         WHERE m.active = 1 AND m.requiresImage = 1
-          AND (SELECT COUNT(*) FROM med_references r WHERE r.medicationId = m.id) < 2
+          AND (
+                SELECT COUNT(*) FROM med_references r
+                WHERE r.medicationId = m.id AND r.shape = 0
+              ) < (CASE WHEN m.needsBackFace = 1 THEN 2 ELSE 1 END)
         ORDER BY m.name COLLATE NOCASE
         """,
     )

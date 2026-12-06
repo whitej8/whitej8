@@ -8,7 +8,7 @@ import com.dosed.domain.CaregiverMessageKind
 import com.dosed.domain.OutboundState
 
 /**
- * The caregiver. A phone number, a name, and optionally an email.
+ * The caregiver. A name and a phone number.
  *
  * The name is not decoration: it is what the Call button on a failed check is labelled with, so
  * someone stuck at the camera reads a person's name rather than the word "caregiver" (SPEC.md
@@ -22,6 +22,15 @@ data class CaregiverEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val mobileNumber: String,
+    /**
+     * Unused, and nothing asks for it.
+     *
+     * **Messages go by text.** Sending email without the person tapping anything means the app
+     * holding a mail password, and nothing in Dosed leaves the phone except a text message
+     * (user, 2026-12-02). The column stays because dropping one means rebuilding the table, and
+     * rebuilding a table that holds the only way to reach a caregiver is not worth a column of
+     * nulls.
+     */
     val email: String? = null,
     /** Dose problems always go out. Kept explicit so a second caregiver can differ. */
     val doseProblems: Boolean = true,

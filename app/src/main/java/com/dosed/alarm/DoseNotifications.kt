@@ -4,7 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
+import android.os.Build
 import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
@@ -61,6 +65,7 @@ class DoseNotifications(private val context: Context) {
         soundUri: String?,
         awayFromHome: Boolean,
         fullScreen: Boolean,
+        delayMinutes: Int,
     ) {
         ensureChannel(soundUri)
 
@@ -89,25 +94,49 @@ class DoseNotifications(private val context: Context) {
             .setDeleteIntent(action(eventId, NotificationActionReceiver.ACTION_REPOST))
             // Take now is the primary action, and it is what tapping the body does.
             .addAction(0, "Take now", open)
-            .addAction(0, "Delay", action(eventId, NotificationActionReceiver.ACTION_DELAY))
+            // The number is the real setting, not the word "delay": the two ways to put a
+            // dose off are a timer and a condition, and both now say which they are.
+            .addAction(
+                0,
+                "In $delayMinutes minutes",
+                action(eventId, NotificationActionReceiver.ACTION_DELAY),
+            )
 
         if (awayFromHome) {
-            builder.addAction(0, "At home", action(eventId, NotificationActionReceiver.ACTION_AT_HOME))
+            builder.addAction(
+                0,
+                "When I get home",
+                action(eventId, NotificationActionReceiver.ACTION_AT_HOME),
+            )
         }
-        if (fullScreen) {
+        // Asked for only when the system will act on it. On Android 14 and above this is
+        // special access that a sideloaded medication app is not granted at install, and setting
+        // it anyway means the alarm quietly becomes an ordinary heads-up notification while
+        // Settings still says the lock-screen alarm is on (audit, 2026-11-30).
+        if (fullScreen && canUseFullScreen(context)) {
             builder.setFullScreenIntent(open, true)
         }
 
         notify(doseNotificationId(eventId), builder.build())
     }
 
+    /** Whether the system will show a full-screen alarm from this app at all. */
+    fun canShowOverLockScreen(): Boolean = canUseFullScreen(context)
+
     fun cancelDose(eventId: Long) {
         NotificationManagerCompat.from(context).cancel(doseNotificationId(eventId))
     }
 
     private fun notify(id: Int, notification: Notification) {
-        // Posting without the permission throws on Android 13 and above; the audit at launch is
-        // what makes sure it was asked for, and a missing permission must not take the app down.
+        // Checked rather than caught. Posting without the permission throws on Android 13 and
+        // above, and a missing permission must never take the app down; the banners on Today and
+        // in setup are what get it granted in the first place.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
@@ -128,4 +157,17 @@ class DoseNotifications(private val context: Context) {
 
         fun doseNotificationId(eventId: Long): Int = 1000 + eventId.toInt()
     }
+}
+
+/**
+ * Whether this app may put a full-screen alarm over the lock screen.
+ *
+ * Before Android 14 the manifest permission is enough. From 14 it is special access, granted at
+ * install only to apps whose core function is calling or alarms, and a medication reminder
+ * sideloaded onto a phone is neither as far as the check is concerned.
+ */
+internal fun canUseFullScreen(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+    return manager.canUseFullScreenIntent()
 }

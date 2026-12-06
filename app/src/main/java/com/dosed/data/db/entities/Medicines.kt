@@ -27,6 +27,15 @@ data class MedicationEntity(
      * (SPEC.md sections 5 and 8). Only this group forms the expectation the check runs against.
      */
     val requiresImage: Boolean = true,
+    /**
+     * Whether the walkthrough still wants the other side of this one.
+     *
+     * One photograph is the rule: a pill lands whichever way up it falls, and a plain face looks
+     * the same both ways, so a second one would be a tap for nothing. This is set when the first
+     * photograph says otherwise, either because the face is marked or because another medicine
+     * in the same dose looks like it (see FaceCheck, user 2026-12-03).
+     */
+    val needsBackFace: Boolean = false,
 
     // The prescription detail, kept rather than parsed and discarded (SPEC.md section 7).
     val prescriber: String? = null,
@@ -35,10 +44,22 @@ data class MedicationEntity(
     val daySupply: Int? = null,
     val refills: Int? = null,
     /**
-     * Only a stated expiry or refills-lapse date may stop a reminder. Supply arithmetic may not
+     * Only a stated expiry may stop a reminder: not supply arithmetic, and not a refill-by date
      * (SPEC.md section 8).
      */
     val validUntilEpochDay: Long? = null,
+    /**
+     * The number of days the directions say to take it for, when they say so: "for 10 days".
+     * Null for everything that does not end, which is most of them.
+     */
+    val courseDays: Int? = null,
+    /** Day one of that course: the day its first dose was actually taken, not the written date. */
+    val courseStartedEpochDay: Long? = null,
+    /**
+     * The day the refills lapse. It ends nothing and stops nothing; it exists so the app can
+     * say in advance that a repeat has to be collected.
+     */
+    val refillsByEpochDay: Long? = null,
     /** The imported line, character for character. The one thing the review screen cannot edit. */
     val sourceLine: String? = null,
 
@@ -51,10 +72,15 @@ data class MedicationEntity(
 )
 
 /**
- * One reference photograph. Both faces of every medicine that is in a dose, which is what makes a
- * face-down pill matchable at dose time (SPEC.md section 9).
+ * One reference photograph: one face of one shape of one medicine.
  *
- * Retaking replaces: a refill that looks different makes the old photos wrong rather than extra.
+ * **A medicine can have more than one shape.** Supplements in particular are sold as a mixture of
+ * tablets and softgels in the same tub, and a pill that fails the check because it is the other
+ * shape in the same bottle is a false failure every single day (user, 2026-12-04). The
+ * walkthrough asks for shape 0 only; further shapes are added from the medicine itself.
+ *
+ * Retaking replaces, per shape and per face: a refill that looks different makes the old photo
+ * wrong rather than extra.
  */
 @Entity(
     tableName = "med_references",
@@ -66,7 +92,10 @@ data class MedicationEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("medicationId"), Index(value = ["medicationId", "face"], unique = true)],
+    indices = [
+        Index("medicationId"),
+        Index(value = ["medicationId", "shape", "face"], unique = true),
+    ],
 )
 data class MedReferenceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -74,6 +103,24 @@ data class MedReferenceEntity(
     val face: ReferenceFace,
     val path: String,
     val capturedAtUtcMillis: Long,
+    /**
+     * Which shape of this medicine. 0 for the only shape, which is almost every medicine.
+     *
+     * The walkthrough never asks for anything but 0, so nothing about the ordinary case changes;
+     * the numbers above it come from photographing another shape on the medicine's own screen.
+     */
+    val shape: Int = 0,
+    /**
+     * The pill across its narrow axis, in millimetres, measured against a card of known size.
+     *
+     * Null when it was photographed without one, which means the size of this medicine is
+     * unknown and no size check can be made against it. That is reported rather than assumed: a
+     * 10 mg and a 20 mg of the same drug can be the same colour and the same shape and differ
+     * only here, and taking the wrong one is not a cosmetic failure (user, 2026-12-04).
+     */
+    val widthMm: Double? = null,
+    /** The pill along its long axis, in millimetres. Null for the same reason as [widthMm]. */
+    val lengthMm: Double? = null,
 )
 
 /**

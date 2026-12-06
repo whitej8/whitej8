@@ -5,6 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -116,10 +120,10 @@ class HomeMonitorService : Service() {
         val notification = NotificationCompat.Builder(this, QUIET_CHANNEL)
             .setSmallIcon(R.drawable.ic_pill)
             .setContentTitle("Wi-Fi is off.")
-            .setContentText("Dosed cannot tell when you get home, so the dose will not sound on arrival.")
+            .setContentText("I can't tell when you get home, so the dose will not sound on arrival.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Dosed cannot tell when you get home, so the dose will not sound on arrival.",
+                    "I can't tell when you get home, so the dose will not sound on arrival.",
                 ),
             )
             // Posted under one id with only-alert-once, so the timed check can keep calling this
@@ -128,6 +132,14 @@ class HomeMonitorService : Service() {
             .setContentIntent(panel)
             .setAutoCancel(true)
             .build()
+        // Checked rather than caught, the same way the dose alarm does it: without the
+        // permission this cannot post, and that must not take the service down.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         runCatching { NotificationManagerCompat.from(this).notify(WIFI_OFF_ID, notification) }
     }
 

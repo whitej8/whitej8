@@ -6,100 +6,69 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * SPEC.md section 3's worked examples, as tests. The window arithmetic decides when a dose closes
- * as Missed, so it is the second most consequential piece of pure logic in the app.
+ * One window, the same either side of every dose time. SPEC.md section 3, as it now stands.
  */
 class DoseWindowsTest {
 
     private fun at(hour: Int, minute: Int = 0) = hour * 60 + minute
 
     @Test
-    fun `nine and nine gives eight hours each`() {
+    fun `a dose can be taken four hours either side of its time`() {
+        val window = DoseWindows.windowFor(at(21))
+
+        assertEquals(4 * 60, window.earlyMinutes)
+        assertEquals(4 * 60, window.liveMinutes)
+        assertEquals(at(17), window.opensAtMinuteOfDay)
+        assertEquals(at(1), window.closesAtMinuteOfDay)
+    }
+
+    @Test
+    fun `every dose gets the same window, whatever its neighbours do`() {
+        val sparse = DoseWindows.windows(listOf(at(9)))
+        val crowded = DoseWindows.windows(listOf(at(9), at(9, 40), at(21)))
+
+        assertTrue(sparse.all { it.liveMinutes == 4 * 60 })
+        assertTrue(crowded.all { it.liveMinutes == 4 * 60 })
+    }
+
+    @Test
+    fun `the window is one setting and the whole day follows it`() {
+        val short = DoseWindows.Settings(windowMinutes = 30)
+        val window = DoseWindows.windowFor(at(9), short)
+
+        assertEquals(at(8, 30), window.opensAtMinuteOfDay)
+        assertEquals(at(9, 30), window.closesAtMinuteOfDay)
+    }
+
+    @Test
+    fun `twice daily leaves a gap with nothing open in it`() {
         val windows = DoseWindows.windows(listOf(at(9), at(21)))
 
-        assertEquals(2, windows.size)
-        assertTrue(windows.all { it.liveMinutes == 8 * 60 })
-        // The morning dose closes at 5 PM, the evening one at 5 AM.
-        assertEquals(at(17), windows.first { it.minuteOfDay == at(9) }.closesAtMinuteOfDay)
-        assertEquals(at(5), windows.first { it.minuteOfDay == at(21) }.closesAtMinuteOfDay)
+        // 9 AM closes at 1 PM and 9 PM opens at 5 PM: four hours where Today counts down.
+        assertEquals(at(13), windows.first { it.minuteOfDay == at(9) }.closesAtMinuteOfDay)
+        assertEquals(at(17), windows.first { it.minuteOfDay == at(21) }.opensAtMinuteOfDay)
+        assertTrue(DoseWindows.overlapping(listOf(at(9), at(21))).isEmpty())
     }
 
     @Test
-    fun `once daily gets twenty hours, so a day out does not lose it`() {
-        val windows = DoseWindows.windows(listOf(at(9)))
+    fun `dose times closer than two windows overlap, and are reported`() {
+        val overlapping = DoseWindows.overlapping(listOf(at(9), at(9, 40), at(21)))
 
-        assertEquals(20 * 60, windows.single().liveMinutes)
-        assertEquals(at(5), windows.single().closesAtMinuteOfDay)
+        assertEquals(listOf(at(9) to at(9, 40)), overlapping)
     }
 
     @Test
-    fun `four a day six hours apart gets two hours each`() {
-        val windows = DoseWindows.windows(listOf(at(6), at(12), at(18), at(0)))
-
-        assertEquals(4, windows.size)
-        assertTrue(windows.all { it.liveMinutes == 2 * 60 })
+    fun `the gap is measured the short way round the clock`() {
+        assertEquals(60, DoseWindows.gapBetween(at(23, 30), at(0, 30)))
+        assertEquals(40, DoseWindows.gapBetween(at(9), at(9, 40)))
+        assertEquals(12 * 60, DoseWindows.gapBetween(at(9), at(21)))
     }
 
     @Test
-    fun `forty minutes apart gives thirty minutes, closing as the next one opens`() {
-        val windows = DoseWindows.windows(listOf(at(9), at(9, 40)))
-        val first = windows.first { it.minuteOfDay == at(9) }
-        val second = windows.first { it.minuteOfDay == at(9, 40) }
-
-        assertEquals(30, first.liveMinutes)
-        // The same rule seen from both ends: the windows meet and never overlap, so one photo can
-        // never clear two doses.
-        assertEquals(10, second.earlyMinutes)
-        assertEquals(second.opensAtMinuteOfDay, first.closesAtMinuteOfDay)
-    }
-
-    @Test
-    fun `the early window is a quarter of the gap back, capped at an hour`() {
-        val wide = DoseWindows.windows(listOf(at(9), at(21)))
-        // A quarter of twelve hours is three, so the cap binds.
-        assertTrue(wide.all { it.earlyMinutes == 60 })
-
-        val narrow = DoseWindows.windows(listOf(at(9), at(11)))
-        assertEquals(30, narrow.first { it.minuteOfDay == at(11) }.earlyMinutes)
-    }
-
-    @Test
-    fun `no dose is ever live for less than the floor`() {
-        // Ten minutes apart: three quarters of the gap would be seven and a half minutes, and a
-        // dose nobody can clear in time is worse than two windows that touch.
-        val windows = DoseWindows.windows(listOf(at(9), at(9, 10)))
-
-        assertTrue(windows.all { it.liveMinutes >= 15 })
-    }
-
-    @Test
-    fun `the windows never overlap when the floor is not binding`() {
-        val times = listOf(at(8), at(12, 30), at(18), at(22, 15))
-        val windows = DoseWindows.windows(times)
-
-        for (window in windows) {
-            val next = windows.firstOrNull { it.minuteOfDay > window.minuteOfDay } ?: continue
-            assertTrue(
-                "the ${window.minuteOfDay} window runs past the next dose's opening",
-                window.minuteOfDay + window.liveMinutes <= next.minuteOfDay - next.earlyMinutes,
-            )
-        }
-    }
-
-    @Test
-    fun `adding a dose time resizes its neighbour`() {
-        val before = DoseWindows.windowFor(at(9), listOf(at(9), at(21)))
-        val after = DoseWindows.windowFor(at(9), listOf(at(9), at(9, 40), at(21)))
-
-        assertEquals(8 * 60, before.liveMinutes)
-        assertEquals(30, after.liveMinutes)
-    }
-
-    @Test
-    fun `the lead no longer binds below itself`() {
-        // Three hours apart, under the four hour lead, so three quarters of the gap is used.
-        val windows = DoseWindows.windows(listOf(at(9), at(12)))
-
-        assertEquals(135, windows.first { it.minuteOfDay == at(9) }.liveMinutes)
+    fun `a late dose and an early one can overlap across midnight`() {
+        assertEquals(
+            listOf(at(1) to at(23)),
+            DoseWindows.overlapping(listOf(at(23), at(1))),
+        )
     }
 }

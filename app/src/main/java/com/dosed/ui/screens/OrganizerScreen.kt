@@ -2,8 +2,6 @@ package com.dosed.ui.screens
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +28,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dosed.DosedApp
+import com.dosed.ui.common.CameraRefusedBanner
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.rememberCameraCapture
 import com.dosed.ui.common.appViewModelFactory
 import com.dosed.ui.dose.toPixels
 import com.dosed.vision.OrganizerCheck
@@ -163,9 +163,7 @@ fun OrganizerScreen(onBack: () -> Unit) {
     val state by model.state.collectAsState()
     var pending by remember { mutableStateOf<File?>(null) }
 
-    val takePhoto = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { taken -> if (taken) pending?.let(model::read) }
+    val camera = rememberCameraCapture { taken -> if (taken) pending?.let(model::read) }
 
     DosedScreen(title = "Pill box", onBack = onBack) {
         Text(
@@ -175,11 +173,12 @@ fun OrganizerScreen(onBack: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
+        if (camera.refused) CameraRefusedBanner()
         Button(
             onClick = {
                 val file = model.photoFile()
                 pending = file
-                takePhoto.launch(model.photoUri(file))
+                camera.launch(model.photoUri(file))
             },
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) { Text("Photograph the box") }

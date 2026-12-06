@@ -28,7 +28,7 @@ class LogExporter(private val app: DosedApp) {
         get() = File(app.filesDir, "exports").apply { mkdirs() }
 
     /** Where the files are, said plainly on the settings screen. */
-    val folderLabel: String get() = "Dosed, internal storage, exports"
+    val folderLabel: String get() = "DOSED, internal storage, exports"
 
     suspend fun rows(zone: ZoneId = ZoneId.systemDefault()): List<LogCsv.Row> =
         withContext(Dispatchers.IO) {
@@ -64,7 +64,7 @@ class LogExporter(private val app: DosedApp) {
         var page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         var y = 56f
         var pageNumber = 1
-        page.canvas.drawText("Dosed, dose log", 40f, y, heading)
+        page.canvas.drawText("DOSED, dose log", 40f, y, heading)
         y += 24f
 
         for (row in rows) {

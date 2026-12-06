@@ -29,12 +29,11 @@ private val Context.preferences: DataStore<Preferences> by preferencesDataStore(
 data class Settings(
     /** How long before the alarm sounds again. Ten is a hard floor: Doze throttles exact alarms. */
     val alertDelayMinutes: Int = 10,
-    /** Missed this long before the next dose, when the gap is at least this. */
-    val missedLeadHours: Int = 4,
-    /** The floor a dose always gets, however close the next one is. */
-    val minimumLiveMinutes: Int = 15,
-    /** A quarter of the gap back, up to this. */
-    val earlyCapMinutes: Int = 60,
+    /**
+     * How long either side of a dose time it can be taken, in hours. One number for every dose,
+     * which is a thing a person can hold in their head (SPEC.md section 3).
+     */
+    val doseWindowHours: Int = 4,
     /** After rejoining the home network. */
     val homeOffsetMinutes: Int = 5,
     /** How often a dose held for home sounds again while still away. */
@@ -44,7 +43,6 @@ data class Settings(
     /** How often the Wi-Fi network is read while a dose waits for home. */
     val homeCheckMinutes: Int = 15,
     /** How long the pills must be steady before the camera fires, in tenths of a second. */
-    val autoCaptureHoldTenths: Int = 10,
     /** Not a wait: the local verdict shows at once and this bounds how long an answer may arrive. */
     val secondOpinionTimeoutSeconds: Int = 30,
     val secondOpinionOn: Boolean = true,
@@ -54,6 +52,24 @@ data class Settings(
     val reorderAtUnits: Int = 20,
     val photoRetentionDays: Int = 30,
     val fullScreenAlarm: Boolean = true,
+    /**
+     * Two doses, twelve hours apart, with the times not set by hand.
+     *
+     * It is stored rather than worked out from the schedule, because a switch that reads itself
+     * back off the thing it just changed cannot be switched off. When the schedule contradicts
+     * it, the schedule wins and this is turned off: an import that found three dose times has
+     * found three dose times (SPEC.md section 8).
+     */
+    val autoSplitDay: Boolean = true,
+    /**
+     * Whether setup has been through once.
+     *
+     * It decides where the app opens, because a first launch that lands on an empty Today
+     * leaves somebody looking at a screen with nothing on it and no way of knowing that a
+     * wizard exists at all (SPEC.md section 14). Set when the wizard is finished or left,
+     * never by the app deciding on its own that enough has been entered.
+     */
+    val setupSeen: Boolean = false,
     /** Null is the device's own alarm sound. Silent is not offered. */
     val alarmSoundUri: String? = null,
     val organizerRows: Int = 7,
@@ -65,13 +81,8 @@ data class Settings(
     val nameOnMessages: String = "",
 ) {
     val windows: DoseWindows.Settings
-        get() = DoseWindows.Settings(
-            leadMinutes = missedLeadHours * 60,
-            minimumLiveMinutes = minimumLiveMinutes,
-            earlyCapMinutes = earlyCapMinutes,
-        )
+        get() = DoseWindows.Settings(windowMinutes = doseWindowHours * 60)
 
-    val autoCaptureHoldMillis: Long get() = autoCaptureHoldTenths * 100L
 }
 
 class SettingsStore(context: Context) {
@@ -107,16 +118,9 @@ class SettingsStore(context: Context) {
             "Sounds again every", intPreferencesKey("alertDelayMinutes"), 10..60, 5, "min",
             "Ten is a floor: Android throttles exact alarms in Doze to about one every nine minutes",
         ),
-        MISSED_LEAD(
-            "Missed this long before the next dose", intPreferencesKey("missedLeadHours"), 1..12, 1, "h",
-            "Under this gap, three quarters of the gap is used instead",
-        ),
-        MINIMUM_LIVE(
-            "Shortest a dose stays live", intPreferencesKey("minimumLiveMinutes"), 5..120, 5, "min",
-        ),
-        EARLY_CAP(
-            "Can be taken early by", intPreferencesKey("earlyCapMinutes"), 0..240, 15, "min",
-            "A quarter of the gap back, up to this",
+        DOSE_WINDOW(
+            "Dose window", intPreferencesKey("doseWindowHours"), 1..12, 1, "h either side",
+            "How long either side of a dose time it can be taken. Outside it, Today counts down to the next one",
         ),
         HOME_OFFSET(
             "Sounds again after getting home", intPreferencesKey("homeOffsetMinutes"), 0..60, 5, "min",
@@ -129,9 +133,6 @@ class SettingsStore(context: Context) {
         ),
         HOME_CHECK(
             "Check the network every", intPreferencesKey("homeCheckMinutes"), 5..60, 5, "min",
-        ),
-        AUTO_CAPTURE_HOLD(
-            "Hold still for", intPreferencesKey("autoCaptureHoldTenths"), 2..50, 1, "tenths",
         ),
         SECOND_OPINION_TIMEOUT(
             "Second opinion may arrive within", intPreferencesKey("secondOpinionTimeoutSeconds"), 5..120, 5, "s",
@@ -158,6 +159,13 @@ class SettingsStore(context: Context) {
         FULL_SCREEN_ALARM(
             "Alarm on the lock screen", booleanPreferencesKey("fullScreenAlarm"),
         ),
+        AUTO_SPLIT(
+            "Split the day automatically", booleanPreferencesKey("autoSplitDay"),
+            "Two doses, twelve hours apart. Off means you set each time",
+        ),
+
+        /** Not shown on the settings screen: it is state, not a choice to make there. */
+        SETUP_SEEN("Setup has been through once", booleanPreferencesKey("setupSeen")),
     }
 
     enum class TextSetting(val label: String, val key: Preferences.Key<String>, val note: String = "") {
@@ -170,14 +178,11 @@ class SettingsStore(context: Context) {
 
     fun valueOf(settings: Settings, setting: IntSetting): Int = when (setting) {
         IntSetting.ALERT_DELAY -> settings.alertDelayMinutes
-        IntSetting.MISSED_LEAD -> settings.missedLeadHours
-        IntSetting.MINIMUM_LIVE -> settings.minimumLiveMinutes
-        IntSetting.EARLY_CAP -> settings.earlyCapMinutes
+        IntSetting.DOSE_WINDOW -> settings.doseWindowHours
         IntSetting.HOME_OFFSET -> settings.homeOffsetMinutes
         IntSetting.HELD_REALARM -> settings.heldRealarmHours
         IntSetting.AWAY_ALERT -> settings.awayAlertHours
         IntSetting.HOME_CHECK -> settings.homeCheckMinutes
-        IntSetting.AUTO_CAPTURE_HOLD -> settings.autoCaptureHoldTenths
         IntSetting.SECOND_OPINION_TIMEOUT -> settings.secondOpinionTimeoutSeconds
         IntSetting.REPEATED_FAILURE -> settings.repeatedFailureThreshold
         IntSetting.REORDER_AT -> settings.reorderAtUnits
@@ -189,6 +194,8 @@ class SettingsStore(context: Context) {
     fun valueOf(settings: Settings, setting: BooleanSetting): Boolean = when (setting) {
         BooleanSetting.SECOND_OPINION -> settings.secondOpinionOn
         BooleanSetting.FULL_SCREEN_ALARM -> settings.fullScreenAlarm
+        BooleanSetting.AUTO_SPLIT -> settings.autoSplitDay
+        BooleanSetting.SETUP_SEEN -> settings.setupSeen
     }
 
     private fun Preferences.toSettings(): Settings {
@@ -196,14 +203,11 @@ class SettingsStore(context: Context) {
         fun int(setting: IntSetting, fallback: Int) = this[setting.key] ?: fallback
         return Settings(
             alertDelayMinutes = int(IntSetting.ALERT_DELAY, defaults.alertDelayMinutes),
-            missedLeadHours = int(IntSetting.MISSED_LEAD, defaults.missedLeadHours),
-            minimumLiveMinutes = int(IntSetting.MINIMUM_LIVE, defaults.minimumLiveMinutes),
-            earlyCapMinutes = int(IntSetting.EARLY_CAP, defaults.earlyCapMinutes),
+            doseWindowHours = int(IntSetting.DOSE_WINDOW, defaults.doseWindowHours),
             homeOffsetMinutes = int(IntSetting.HOME_OFFSET, defaults.homeOffsetMinutes),
             heldRealarmHours = int(IntSetting.HELD_REALARM, defaults.heldRealarmHours),
             awayAlertHours = int(IntSetting.AWAY_ALERT, defaults.awayAlertHours),
             homeCheckMinutes = int(IntSetting.HOME_CHECK, defaults.homeCheckMinutes),
-            autoCaptureHoldTenths = int(IntSetting.AUTO_CAPTURE_HOLD, defaults.autoCaptureHoldTenths),
             secondOpinionTimeoutSeconds = int(
                 IntSetting.SECOND_OPINION_TIMEOUT,
                 defaults.secondOpinionTimeoutSeconds,
@@ -213,6 +217,8 @@ class SettingsStore(context: Context) {
             reorderAtUnits = int(IntSetting.REORDER_AT, defaults.reorderAtUnits),
             photoRetentionDays = int(IntSetting.PHOTO_RETENTION, defaults.photoRetentionDays),
             fullScreenAlarm = this[BooleanSetting.FULL_SCREEN_ALARM.key] ?: defaults.fullScreenAlarm,
+            autoSplitDay = this[BooleanSetting.AUTO_SPLIT.key] ?: defaults.autoSplitDay,
+            setupSeen = this[BooleanSetting.SETUP_SEEN.key] ?: defaults.setupSeen,
             alarmSoundUri = this[TextSetting.ALARM_SOUND.key],
             organizerRows = int(IntSetting.ORGANIZER_ROWS, defaults.organizerRows),
             organizerColumns = int(IntSetting.ORGANIZER_COLUMNS, defaults.organizerColumns),

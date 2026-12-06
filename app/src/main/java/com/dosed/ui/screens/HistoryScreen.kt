@@ -26,7 +26,10 @@ import com.dosed.DosedApp
 import com.dosed.domain.DoseStatus
 import com.dosed.domain.DoseTimeFormat
 import com.dosed.domain.LogCsv
+import com.dosed.ui.common.dosed
 import com.dosed.ui.common.DosedScreen
+import com.dosed.ui.common.HairLine
+import com.dosed.ui.common.SectionLabel
 import com.dosed.ui.common.appViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -145,14 +148,9 @@ fun HistoryScreen(onBack: () -> Unit) {
         }
 
         days.keys.sortedDescending().forEach { day ->
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = DAY.format(day).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SectionLabel(dayLabel(day))
             days.getValue(day).sortedBy { it.doseTime }.forEach { entry ->
-                HorizontalDivider()
+                HairLine()
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -167,9 +165,12 @@ fun HistoryScreen(onBack: () -> Unit) {
                             text = LogCsv.label(entry.status) +
                                 (entry.closedAt?.let { ", " + TIME.format(it.atZone(ZoneId.systemDefault())) } ?: ""),
                             style = MaterialTheme.typography.bodyLarge,
+                            // A missed dose is the failure. A manual review is a dose taken,
+                            // worth picking out for whoever reads the history but not in the
+                            // colour of something that went wrong (user, 2026-12-02).
                             color = when (entry.status) {
-                                DoseStatus.MISSED, DoseStatus.CLEARED_BY_HAND ->
-                                    MaterialTheme.colorScheme.error
+                                DoseStatus.MISSED -> MaterialTheme.colorScheme.error
+                                DoseStatus.CLEARED_BY_HAND -> dosed().warnEdge
                                 else -> MaterialTheme.colorScheme.onSurface
                             },
                         )
@@ -182,8 +183,10 @@ fun HistoryScreen(onBack: () -> Unit) {
                         }
                     }
                     if (entry.status == DoseStatus.MISSED) {
+                        // A log correction, not a reopening: nothing is sent, because the missed
+                        // message already went (SPEC.md section 3).
                         OutlinedButton(onClick = { model.takenLate(entry.eventId) }) {
-                            Text("Taken late")
+                            Text("DOSED late")
                         }
                     }
                 }
@@ -193,5 +196,16 @@ fun HistoryScreen(onBack: () -> Unit) {
     }
 }
 
+/** Today and yesterday are named, because that is how somebody reading this thinks of them. */
+private fun dayLabel(day: java.time.LocalDate): String {
+    val today = java.time.LocalDate.now()
+    return when (day) {
+        today -> "Today, " + DATE.format(day)
+        today.minusDays(1) -> "Yesterday, " + DATE.format(day)
+        else -> DAY.format(day)
+    }
+}
+
 private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM")
+private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM")
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
