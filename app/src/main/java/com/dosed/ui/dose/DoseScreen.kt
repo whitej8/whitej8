@@ -291,6 +291,14 @@ private fun Camera(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
+
+    /**
+     * The camera's callbacks come back here, never on [executor].
+     *
+     * The analyser owns that one and it is a single thread, so a capture callback queues behind
+     * frame after frame of segmentation and can be minutes late (user, 2026-12-05).
+     */
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val autoCapture = remember { AutoCapture() }
 
     /** Take the next frame, whatever the gate thinks of it. Set by the shutter below. */
@@ -329,21 +337,19 @@ private fun Camera(
     /**
      * A camera that stops sending frames is said out loud rather than left to look like patience.
      *
-     * Everything automatic here happens in the analyser, so if frames stop, the hint freezes on
-     * whatever it last said and the screen goes on looking exactly as if it were still working.
-     * That is indistinguishable, from the outside, from a camera being patient, and it is the
-     * state in which somebody stands there waiting for a shutter that is never coming (user,
-     * 2026-12-05). The reference camera has said so since bc012; this one did not.
+     * Everything automatic here happens in the analyser, so if frames stop, nothing will fire by
+     * itself and the screen goes on looking exactly as if it were still working.
+     *
+     * **It brings up the shutter and says nothing.** Telling somebody holding a handful of pills
+     * that the camera has stopped sending frames is the app talking about its own insides
+     * (user, 2026-12-05). Nothing here stops the frames, and they keep coming.
      */
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000L)
             val last = lastFrameAt.get()
             if (last == 0L || shotAt.get() != 0L || state.checking) continue
-            if (System.currentTimeMillis() - last > STALLED_AFTER_MILLIS) {
-                manual = true
-                model.hint("The camera stopped sending frames. Take the photo yourself.")
-            }
+            if (System.currentTimeMillis() - last > STALLED_AFTER_MILLIS) manual = true
         }
     }
 
@@ -469,7 +475,7 @@ private fun Camera(
                     shutter.value = {
                         if (captureBound) {
                             model.hint(HOLD_STILL)
-                            shoot(capture, shotAt, model, executor)
+                            shoot(capture, shotAt, model, mainExecutor)
                         } else {
                             force.set(true)
                         }
@@ -486,7 +492,7 @@ private fun Camera(
                             captureBound,
                             capture,
                             model,
-                            executor,
+                            mainExecutor,
                         )
                     }
                 }, ContextCompat.getMainExecutor(viewContext))

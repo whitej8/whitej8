@@ -1839,9 +1839,22 @@ The screens were drawn before they were built, and these are the rules that came
 - **Indigo is the one brand colour**, and it is the icon's own. The dose card is indigo with white
   on it in **both** themes, because it is the one thing on Today that has to look the same whatever
   the phone is set to.
-- **Nothing is smaller than 14sp**, and body text is 15sp and up. Somebody reading this screen may
-  not see small or low-contrast text at all, and a reminder that cannot be read is a dose that gets
-  guessed at. Greys are dark enough to read on white, not decorative.
+- **The person sets the text size, on the first screen of all.** Before the permissions, before
+  the medicines, before anything: a slider from 16sp to 34sp with a sample drawn at the size being
+  chosen, because every screen after it is unreadable if this is wrong, including the one that
+  would have offered to fix it. The floor was a fixed 14sp, then a fixed 16sp (user, 2026-12-05),
+  and a fixed anything is a guess about somebody's eyes. Somebody who takes a medication every day
+  is likelier than average to see badly, and the person this was built for could not use the app
+  at all with their glasses broken (user, 2026-12-07). Changeable afterwards under Settings,
+  "Reading the screen", and never asked again once answered.
+- **That number is a floor, not a size.** Body text is exactly it, titles and headings are fixed
+  multiples above it, and only notes, units and supporting lines go under, by a tenth. The ramp
+  stays a ramp at every setting, so a screen keeps its shape instead of collapsing to one size. It
+  is built in one place, `dosedTypography(baseSp)`, and every screen reads from there. Sizes are
+  in `sp`, so the phone's own font-size setting still multiplies all of it.
+- Somebody reading these screens may not see small or low-contrast text at all, and a reminder
+  that cannot be read is a dose that gets guessed at. Greys are dark enough to read on white, not
+  decorative.
 - **Hit targets are 48dp or more.** The minus and plus either side of a number included.
 - **Dose, Dosed.** A dose time is written "9:00 PM Dose" so a time of day cannot be read as a
   length, and a length is written "in 3:42" or "3:42 remaining" so it cannot be read as a clock

@@ -32,8 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +56,11 @@ import com.dosed.vision.QualityGate
 import com.dosed.vision.Ruler
 import com.dosed.vision.Segmenter
 import com.dosed.vision.SizeReference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.io.File
 import java.util.concurrent.Executors
@@ -87,6 +93,30 @@ fun ReferenceCamera(
     /** What the pill is measured against: a bank card, or the coin chosen in Settings. */
     reference: SizeReference = SizeReference.CARD,
 ) {
+    // A whole new camera for every photograph, and this one line is what makes that true.
+    //
+    // Everything below keys its state on `target`, so each step got fresh state. The camera
+    // itself did not: it is built in an `AndroidView` factory, which runs once and never again
+    // while this composable stays on screen. The walkthrough calls this from the same place for
+    // the front of a pill, then the back, then the next medicine, so from the second photograph
+    // on, the binding was still writing to the first step's state while the screen read the new
+    // state, and `shutter` in the new state was null. The shutter was disabled and the hints
+    // kept updating, so it looked like a live camera with a dead button (user, 2026-12-05): one
+    // photograph per walkthrough, every time, across three builds. With `key` the factory is
+    // disposed and run again per step, and the state and the camera cannot drift apart.
+    key(target.absolutePath) {
+        ReferenceCameraForStep(instruction, target, onTaken, onCancel, reference)
+    }
+}
+
+@Composable
+private fun ReferenceCameraForStep(
+    instruction: String,
+    target: File,
+    onTaken: (Measured) -> Unit,
+    onCancel: () -> Unit,
+    reference: SizeReference,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     // Per step. It remembers the last frame it captured so a motionless phone cannot fire at
@@ -107,8 +137,16 @@ fun ReferenceCamera(
 
     /** When both the reference and the pills were first matched, for the ceiling on stillness. */
     val readySince = remember(target) { AtomicLong(0L) }
-    var taking by remember { mutableStateOf(false) }
+    /**
+     * Whether a photograph is in flight, for the automatic path only.
+     *
+     * The shutter never reads this. A press takes the picture whatever this says (user,
+     * 2026-12-05); all it is for is stopping the analyser firing a second time into the same
+     * file while the first one is still being written.
+     */
+    val inFlight = remember(target) { AtomicBoolean(false) }
     val latest by rememberUpdatedState(onTaken)
+    val scope = rememberCoroutineScope()
 
     /**
      * The shutter, once the camera is bound. Null until then.
@@ -134,36 +172,61 @@ fun ReferenceCamera(
     /** When a frame was last analysed. Zero until the first one arrives. */
     val lastFrameAt = remember(target) { AtomicLong(0L) }
 
+    /** When the shutter last went. Zero when nothing is in flight. */
+    val shotAt = remember(target) { AtomicLong(0L) }
+
+    /**
+     * Whether this photograph has been handed to the screen, so it happens exactly once.
+     *
+     * The camera's callback and the timeout below both race for it, and whichever arrives first
+     * is the one that counts.
+     */
+    val delivered = remember(target) { AtomicBoolean(false) }
+
     /**
      * A camera that stops sending frames is said out loud rather than left to look like patience.
      *
-     * Everything automatic on this screen happens in the analyser, so if frames stop, the hint
-     * freezes on whatever it last said and the screen goes on looking exactly as if it were
-     * still working. That is indistinguishable, from the outside, from a camera that is simply
-     * waiting, and it is the state in which somebody stands there pressing a button that is
-     * reporting nothing back (user, 2026-12-05).
+     * Everything automatic on this screen happens in the analyser, so if frames stop, nothing
+     * will fire by itself and the screen goes on looking exactly as if it were still working.
+     *
+     * **It brings up the shutter and says nothing.** It used to announce "The camera stopped
+     * sending frames. Take the photo yourself", which is the app talking about its own insides
+     * to somebody holding a pill, and it was not even reliably true: the frames were stopping
+     * because the measurement after a capture was running on the analyser's own thread (user,
+     * 2026-12-05). Nothing here stops the frames, and they keep coming.
      */
     LaunchedEffect(target) {
         while (true) {
             delay(1_000L)
             val last = lastFrameAt.get()
-            if (last == 0L || taking) continue
-            if (System.currentTimeMillis() - last > STALLED_AFTER_MILLIS) {
-                manual = true
-                hint = "The camera stopped sending frames. Take the photo yourself."
-            }
+            if (last == 0L || inFlight.get()) continue
+            if (System.currentTimeMillis() - last > STALLED_AFTER_MILLIS) manual = true
         }
     }
 
-    // A photograph that neither saves nor fails would leave `taking` true for ever, and with
-    // it a dead button and an analyser that returns on its first line. Nothing may leave this
-    // screen with no way out (SPEC.md section 2).
-    LaunchedEffect(taking) {
-        if (!taking) return@LaunchedEffect
-        delay(CAPTURE_TIMEOUT_MILLIS)
-        if (taking) {
-            taking = false
-            hint = "That photograph did not save. Try again."
+    /**
+     * A photograph the camera never reports back on. The file is what settles it, not the clock.
+     *
+     * This said "That photograph did not come back" over a photograph that was sitting on disk,
+     * fully written, because the callback was queued behind the analyser (user, 2026-12-05). So
+     * it looks before it speaks: if the file is there, that is the photograph, and it goes to
+     * the screen exactly as the callback would have sent it.
+     */
+    LaunchedEffect(target) {
+        while (true) {
+            delay(1_000L)
+            val went = shotAt.get()
+            if (went == 0L || System.currentTimeMillis() - went <= CAPTURE_TIMEOUT_MILLIS) continue
+            shotAt.set(0L)
+            if (!delivered.compareAndSet(false, true)) continue
+            if (target.exists() && target.length() > 0L) {
+                val measured = withContext(Dispatchers.Default) { measure(target, reference) }
+                inFlight.set(false)
+                latest(measured)
+            } else {
+                inFlight.set(false)
+                hint = "That photograph did not save. Try again."
+            }
         }
     }
 
@@ -233,29 +296,54 @@ fun ReferenceCamera(
                         )
                     }
 
-                    val take: () -> Unit = {
-                        if (!taking) {
-                            taking = true
-                            hint = "Taking it"
-                            capture.takePicture(
-                                ImageCapture.OutputFileOptions.Builder(target).build(),
-                                executor,
-                                object : ImageCapture.OnImageSavedCallback {
-                                    override fun onImageSaved(
-                                        results: ImageCapture.OutputFileResults,
-                                    ) {
-                                        latest(measure(target, reference))
+                    /**
+                     * Take the picture. That is the whole of it.
+                     *
+                     * No flag to be noticed later, nothing to check first, nothing to say: the
+                     * press goes straight to the camera (user, 2026-12-05). It marks the
+                     * photograph as in flight on its way past, which is for the analyser's
+                     * benefit and never gates the press.
+                     */
+                    val shoot: () -> Unit = {
+                        inFlight.set(true)
+                        delivered.set(false)
+                        shotAt.set(System.currentTimeMillis())
+                        capture.takePicture(
+                            ImageCapture.OutputFileOptions.Builder(target).build(),
+                            // The main thread, NOT `executor`. The analyser owns that one and
+                            // it is a single thread: the callback for a photograph that had
+                            // already been written to disk sat in the queue behind frame after
+                            // frame of segmentation, long enough for the screen to give up on
+                            // it and say the photograph never came back (user, 2026-12-05).
+                            ContextCompat.getMainExecutor(viewContext),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(
+                                    results: ImageCapture.OutputFileResults,
+                                ) {
+                                    shotAt.set(0L)
+                                    if (!delivered.compareAndSet(false, true)) return
+                                    // The measuring is the slow part and goes to a background
+                                    // thread of its own; the hand-off lands back here, on the
+                                    // main thread, where the screen can act on it.
+                                    scope.launch {
+                                        val measured = withContext(Dispatchers.Default) {
+                                            measure(target, reference)
+                                        }
+                                        inFlight.set(false)
+                                        latest(measured)
                                     }
+                                }
 
-                                    override fun onError(exception: ImageCaptureException) {
-                                        taking = false
-                                        hint = "That photograph did not save. Try again."
-                                    }
-                                },
-                            )
-                        }
+                                override fun onError(exception: ImageCaptureException) {
+                                    shotAt.set(0L)
+                                    inFlight.set(false)
+                                    if (!delivered.compareAndSet(false, true)) return
+                                    hint = "That photograph did not save. Try again."
+                                }
+                            },
+                        )
                     }
-                    shutter.value = take
+                    shutter.value = shoot
 
                     analysis.setAnalyzer(executor) { frame ->
                         lastFrameAt.set(System.currentTimeMillis())
@@ -265,9 +353,9 @@ fun ReferenceCamera(
                             reference = reference,
                             missingSince = missingSince,
                             readySince = readySince,
-                            busy = { taking },
+                            busy = { inFlight.get() },
                             say = { hint = it },
-                            capture = take,
+                            capture = { if (inFlight.compareAndSet(false, true)) shoot() },
                         )
                     }
                 }, ContextCompat.getMainExecutor(viewContext))
@@ -320,9 +408,9 @@ fun ReferenceCamera(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Shutter(enabled = !taking && shutter.value != null) {
-                            shutter.value?.invoke()
-                        }
+                        // Never disabled while a photograph is in flight: a shutter that
+                        // goes grey at the moment it is wanted is the whole complaint.
+                        Shutter(enabled = shutter.value != null) { shutter.value?.invoke() }
                     }
                 }
             }
@@ -377,7 +465,16 @@ private fun Chip(label: String, onClick: () -> Unit) {
 data class Measured(val widthMm: Double? = null, val lengthMm: Double? = null)
 
 private fun measure(file: File, reference: SizeReference): Measured {
-    val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return Measured()
+    // Downsampled on the way in. The still is the largest the camera offers, which is a 4 MB
+    // JPEG that decodes to tens of megabytes, and every measurement below works off a 960px
+    // check image regardless. Decoding it whole was slow enough to look like a hang.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = if (longest > 1_920) longest / 1_920 else 1
+    }
+    val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return Measured()
     val lab = LabImage(bitmap.scaledToCheckSize(960).toPixels())
     bitmap.recycle()
 

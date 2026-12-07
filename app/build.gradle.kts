@@ -19,7 +19,7 @@ plugins {
  * label, and, after `python tools/make_launcher_icons.py bcNNN`, the badge on the icon. Dosed is
  * sideloaded, so the icon and the label are the only places the build is visible on the phone.
  */
-val buildCandidate = "bc013"
+val buildCandidate = "bc020"
 
 /**
  * What this candidate is being called.
@@ -46,10 +46,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Shown under the icon in the launcher, in Settings, and in every permission dialog
-        // Android puts the app's name in. It names the **build**, not the release candidate:
-        // "Dosed RC001" was on screen while bc006 was the thing being tested, which tells you
-        // nothing about which build you are holding (user, 2026-12-03).
-        resValue("string", "app_label", "DOSED $buildCandidate")
+        // Android puts the app's name in. It is the **build tag and nothing else** (user,
+        // 2026-12-07): the icon already says DOSED, in its own lettering, so the name beside it
+        // spent its width repeating that and truncating the one part that changes. It names the
+        // build rather than the release candidate, because "Dosed RC001" was on screen while
+        // bc006 was the thing being tested (user, 2026-12-03).
+        resValue("string", "app_label", buildCandidate)
         resValue("string", "build_tag", "$releaseCandidate ($buildCandidate)")
     }
 

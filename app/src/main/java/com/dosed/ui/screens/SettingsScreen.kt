@@ -123,6 +123,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             onSave = model::saveCaregiver,
         )
 
+        Section("Reading the screen")
+        Number(model, settings, SettingsStore.IntSetting.TEXT_SIZE)
+
         Section("The alarm")
         listOf(
             SettingsStore.IntSetting.ALERT_DELAY,

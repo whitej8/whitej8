@@ -53,7 +53,15 @@ import com.dosed.alarm.canUseFullScreen
  * @param onGranted the next step, taken as soon as nothing is missing.
  */
 @Composable
-fun GrantPermissions(onGranted: () -> Unit) {
+fun GrantPermissions(
+    onGranted: () -> Unit,
+    /** What the button says while it can still ask. "Open Settings" always wins once it cannot. */
+    askLabel: String = "Grant Permissions",
+    /** How the button is drawn. The label it is handed is the one it must show. */
+    button: @Composable (label: String, onClick: () -> Unit) -> Unit = { label, click ->
+        PrimaryButton(label, onClick = click)
+    },
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     val latest by rememberUpdatedState(onGranted)
@@ -77,13 +85,17 @@ fun GrantPermissions(onGranted: () -> Unit) {
             ActivityCompat.shouldShowRequestPermissionRationale(activity, want.permission)
     }
 
-    PrimaryButton(
-        when {
-            missing.isEmpty() -> "Next"
-            askingWorks -> "Grant Permissions"
-            else -> "Open Settings"
-        },
-    ) {
+    val label = when {
+        missing.isEmpty() -> askLabel
+        askingWorks -> askLabel
+        // Android has stopped asking, after two refusals, so the dialog would no longer appear
+        // and the only route left is the app's own page in Settings. The button has to say so,
+        // whatever the caller wanted it to read: a button that still says "Get DOSED" and opens
+        // a settings page instead of asking is a button that lies about what it does.
+        else -> "Open Settings"
+    }
+
+    button(label) {
         when {
             missing.isEmpty() -> latest()
             askingWorks -> {

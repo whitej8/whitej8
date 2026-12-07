@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import com.dosed.R
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,12 +33,25 @@ import com.dosed.data.settings.SettingsStore
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.dosed.data.settings.textSp
+import com.dosed.ui.theme.TEXT_SIZE_RANGE
+import com.dosed.ui.theme.dosedTypography
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dosed.ui.Destinations
 import com.dosed.ui.common.DosedScreen
 import com.dosed.ui.common.GrantPermissions
+import androidx.compose.material3.LocalContentColor
 import com.dosed.ui.common.PrimaryButton
+import com.dosed.ui.common.PrimaryButtonContent
+import com.dosed.ui.common.SevenSegmentText
+import com.dosed.ui.common.isSevenSegmentable
 import com.dosed.ui.common.QuietCard
 import com.dosed.ui.common.SectionLabel
 import com.dosed.ui.common.appViewModelFactory
@@ -221,6 +235,24 @@ private fun HomeStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) ->
  */
 @Composable
 private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
+    val app = LocalContext.current.applicationContext as DosedApp
+    val scope = rememberCoroutineScope()
+
+    val saved by produceState(initialValue = -1) { value = app.settings.current().textSp }
+    if (saved < 0) return
+
+    var chosen by rememberSaveable(saved) { mutableIntStateOf(saved) }
+    val save: (Int) -> Unit = { value ->
+        scope.launch { app.settings.setInt(SettingsStore.IntSetting.TEXT_SIZE, value) }
+    }
+
+    // The screen redraws at the size being dragged to, as it is dragged: the intro text is the
+    // app's own words, and whether those can be read is the whole question (user, 2026-12-07).
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        shapes = MaterialTheme.shapes,
+        typography = dosedTypography(chosen.coerceIn(TEXT_SIZE_RANGE)),
+    ) {
     DosedScreen(title = "DOSED", onBack = onBack) {
         // The icon first, so the name in the system's dialog ("Allow DOSED bc007 to...") belongs
         // to something already on screen (user, 2026-12-03). It is drawn on its own indigo,
@@ -252,9 +284,73 @@ private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
                 "medication list should be secured, do not use DOSED.",
             style = MaterialTheme.typography.bodyLarge,
         )
+        Spacer(Modifier.height(20.dp))
+
+        // The text size, at the foot of the intro rather than on a screen of its own.
+        //
+        // It was its own first screen with a sentence explaining it, and the sentence was of no
+        // use to the one person it was written for: anybody who needs it has to find and work
+        // the slider before they can read a word (user, 2026-12-07). Here the thing being sized
+        // is the paragraph above it, which is the app introducing itself, so the slider is read
+        // by its effect and needs no label beyond its two ends.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Letters(TEXT_SIZE_RANGE.first)
+            Letters(TEXT_SIZE_RANGE.last)
+        }
+        Slider(
+            value = chosen.toFloat(),
+            onValueChange = { chosen = it.toInt() },
+            // Saved on letting go, not on every pixel of the drag: the whole app re-reads it.
+            onValueChangeFinished = { save(chosen) },
+            valueRange = TEXT_SIZE_RANGE.first.toFloat()..TEXT_SIZE_RANGE.last.toFloat(),
+            steps = TEXT_SIZE_RANGE.last - TEXT_SIZE_RANGE.first - 1,
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+        )
+
         Spacer(Modifier.height(8.dp))
-        GrantPermissions(onGranted = onNext)
+        GrantPermissions(
+            onGranted = {
+                save(chosen)
+                onNext()
+            },
+            askLabel = "Get DOSED",
+            button = { label, click ->
+                PrimaryButtonContent(onClick = click) {
+                    // In the icon's own lettering, which is a seven-segment display and so is
+                    // drawn rather than set in a typeface (user, 2026-12-07). It spells dOSEd,
+                    // because that is what the word looks like on a real readout and what the
+                    // icon has always shown. A size that fits a button, not a headline.
+                    if (isSevenSegmentable(label)) {
+                        SevenSegmentText(
+                            text = label,
+                            height = 26.dp,
+                            color = LocalContentColor.current,
+                        )
+                    } else {
+                        // "Open Settings" has letters no display can light. It stays written.
+                        Text(label, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            },
+        )
     }
+    }
+}
+
+/** One end of the text-size slider, drawn in the size it sets. */
+@Composable
+private fun Letters(sp: Int) {
+    Text(
+        text = "AaBb",
+        fontSize = sp.sp,
+        lineHeight = (sp * 1.15f).sp,
+        fontWeight = FontWeight.W600,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
 }
 
 /**

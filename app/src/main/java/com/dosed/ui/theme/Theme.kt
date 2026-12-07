@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 
 /**
@@ -164,27 +166,67 @@ private val DarkExtras = DosedColors(
 val LocalDosedColors: ProvidableCompositionLocal<DosedColors> =
     staticCompositionLocalOf { LightExtras }
 
+/** What the first screen offers, in sp. */
+val TEXT_SIZE_RANGE = 16..34
+
 /**
- * Nothing smaller than 14sp anywhere, and body text is 15sp and up.
+ * Where the slider starts, and what the app uses until it is moved: hard left, the smallest.
  *
- * The person this app is for may not see small text well, and a reminder that cannot be read is a
- * dose that gets guessed at. So the floor is set here once rather than left to each screen, and
- * the scale is short: three sizes of heading, two of body, one label.
+ * Left is small and right is large, so the slider starts where the scale starts (user,
+ * 2026-12-07). Nobody has to be told which way to drag it when the two ends are labelled with
+ * the letters themselves.
  */
-private val DosedTypography = Typography(
-    headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.W600),
-    headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.W600),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.W600),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.W600),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.W600),
-    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.W600),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600),
-    labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.W600),
-    labelSmall = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W600),
-)
+const val DEFAULT_TEXT_SP = 16
+
+// The ramp, as multiples of the chosen size. Keeping them as ratios is the whole point: the
+// person sets how big the text that matters is, and everything else stays in proportion to it
+// rather than all collapsing to one size (user, 2026-12-07).
+private const val HEADLINE_LARGE = 1.95
+private const val HEADLINE_MEDIUM = 1.72
+private const val HEADLINE_SMALL = 1.45
+private const val TITLE_LARGE = 1.33
+private const val TITLE_MEDIUM = 1.11
+private const val BODY_SMALL = 0.89
+
+/**
+ * The type ramp, built around the size the person chose on the first screen.
+ *
+ * **It is a floor, not a size.** Everything that carries information sits at the chosen size or
+ * above it: body text is exactly it, titles and headings are multiples of it. The three roles
+ * below it, used for notes and units and supporting lines, are the only things allowed under, and
+ * only by a tenth.
+ *
+ * The floor was a fixed 14sp, then a fixed 16sp (user, 2026-12-05), and a fixed anything is a
+ * guess about somebody else's eyes. Somebody who takes a medication every day is likelier than
+ * average to see badly, and the person this was built for could not read the app at all with
+ * their glasses broken (user, 2026-12-07).
+ *
+ * Sizes are in `sp`, so the phone's own font-size setting still multiplies all of it.
+ */
+fun dosedTypography(baseSp: Int): Typography {
+    fun style(ratio: Double, lineRatio: Double, weight: FontWeight? = null): TextStyle {
+        val size = (baseSp * ratio).roundToInt()
+        return TextStyle(
+            fontSize = size.sp,
+            lineHeight = (size * lineRatio).roundToInt().sp,
+            fontWeight = weight,
+        )
+    }
+    return Typography(
+        headlineLarge = style(HEADLINE_LARGE, 1.15, FontWeight.W600),
+        headlineMedium = style(HEADLINE_MEDIUM, 1.19, FontWeight.W600),
+        headlineSmall = style(HEADLINE_SMALL, 1.23, FontWeight.W600),
+        titleLarge = style(TITLE_LARGE, 1.25, FontWeight.W600),
+        titleMedium = style(TITLE_MEDIUM, 1.35, FontWeight.W600),
+        titleSmall = style(1.0, 1.33, FontWeight.W600),
+        bodyLarge = style(TITLE_MEDIUM, 1.40),
+        bodyMedium = style(1.0, 1.45),
+        bodySmall = style(BODY_SMALL, 1.44),
+        labelLarge = style(1.06, 1.37, FontWeight.W600),
+        labelMedium = style(BODY_SMALL, 1.38, FontWeight.W600),
+        labelSmall = style(BODY_SMALL, 1.31, FontWeight.W600),
+    )
+}
 
 private val DosedShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -196,9 +238,13 @@ private val DosedShapes = Shapes(
 
 @Composable
 fun DosedTheme(
+    baseTextSp: Int = DEFAULT_TEXT_SP,
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    val typography = remember(baseTextSp) {
+        dosedTypography(baseTextSp.coerceIn(TEXT_SIZE_RANGE))
+    }
     val scheme = if (darkTheme) DarkScheme else LightScheme
     val extras = if (darkTheme) DarkExtras else LightExtras
     val view = LocalView.current
@@ -214,7 +260,7 @@ fun DosedTheme(
         }
     }
     CompositionLocalProvider(LocalDosedColors provides extras) {
-        MaterialTheme(colorScheme = scheme, typography = DosedTypography, shapes = DosedShapes) {
+        MaterialTheme(colorScheme = scheme, typography = typography, shapes = DosedShapes) {
             content()
         }
     }

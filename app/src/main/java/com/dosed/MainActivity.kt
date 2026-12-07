@@ -5,9 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dosed.data.settings.textSp
+import com.dosed.ui.theme.DEFAULT_TEXT_SP
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.lifecycleScope
 import com.dosed.ui.DosedNavHost
 import com.dosed.ui.theme.DosedTheme
@@ -31,8 +35,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         openDoseEventId = intent.doseEventId()
+        val app = application as DosedApp
+        val textSize = app.settings.settings.map { it.textSp }
         setContent {
-            DosedTheme {
+            // The whole app's type ramp hangs off this one number, so it is read here, once,
+            // above everything (user, 2026-12-07).
+            val baseTextSp by textSize.collectAsState(initial = DEFAULT_TEXT_SP)
+            DosedTheme(baseTextSp = baseTextSp) {
                 val eventId = openDoseEventId
                 DosedNavHost(
                     openDoseEventId = eventId,

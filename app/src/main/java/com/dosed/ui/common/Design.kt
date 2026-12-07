@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -209,20 +211,41 @@ fun HairLine(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(dosed().line))
 }
 
-/** The one thing to do on a screen. Tall, full width, and never beside anything else. */
+/**
+ * The one thing to do on a screen. Tall, full width, and never beside anything else.
+ *
+ * The height is a minimum rather than a fixed figure, so a button set in a larger style grows to
+ * fit its label instead of clipping it.
+ */
 @Composable
 fun PrimaryButton(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    style: TextStyle? = null,
     onClick: () -> Unit,
+) {
+    PrimaryButtonContent(modifier = modifier, enabled = enabled, onClick = onClick) {
+        Text(label, style = style ?: MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** The same button, for a label that is drawn rather than written. */
+@Composable
+fun PrimaryButtonContent(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth().height(58.dp),
-    ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 58.dp),
+        content = content,
+    )
 }
 
 /** The other thing to do, when there are two. Outlined, same height, same width. */

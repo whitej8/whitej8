@@ -7,6 +7,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.dosed.DosedApp
+import com.dosed.data.settings.Settings
 import com.dosed.data.settings.SettingsStore
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -42,14 +43,11 @@ import kotlinx.coroutines.launch
 fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as DosedApp
     // Null while it is being read: the host waits rather than opening Today and jumping.
-    val setupSeen by produceState<Boolean?>(initialValue = null) {
-        value = app.settings.current().setupSeen
-    }
-    val start = when (setupSeen) {
-        null -> return
-        true -> Destinations.TODAY
-        false -> Destinations.SETUP
-    }
+    val opening by produceState<Settings?>(initialValue = null) { value = app.settings.current() }
+    val settings = opening ?: return
+    // The text size is asked for on the intro screen, which is the wizard's first step, so
+    // there is nothing to route around here (user, 2026-12-07).
+    val start = if (settings.setupSeen) Destinations.TODAY else Destinations.SETUP
 
     val navController = rememberNavController()
     val back: () -> Unit = { navController.popBackStack() }

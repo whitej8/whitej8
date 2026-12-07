@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dosed.domain.DoseWindows
+import com.dosed.ui.theme.DEFAULT_TEXT_SP
+import com.dosed.ui.theme.TEXT_SIZE_RANGE
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -70,6 +72,14 @@ data class Settings(
      * never by the app deciding on its own that enough has been entered.
      */
     val setupSeen: Boolean = false,
+    /**
+     * How big the text that carries information is, in sp. Zero means never set.
+     *
+     * Not a scale factor and not a preference tucked away in Settings: it is asked for on the
+     * intro screen, under the paragraph it resizes, because every screen after it is unreadable
+     * if this is wrong (user, 2026-12-07).
+     */
+    val baseTextSp: Int = 0,
     /** Null is the device's own alarm sound. Silent is not offered. */
     val alarmSoundUri: String? = null,
     val organizerRows: Int = 7,
@@ -84,6 +94,9 @@ data class Settings(
         get() = DoseWindows.Settings(windowMinutes = doseWindowHours * 60)
 
 }
+
+/** The size of the text that carries information, as the app should use it. */
+val Settings.textSp: Int get() = if (baseTextSp in TEXT_SIZE_RANGE) baseTextSp else DEFAULT_TEXT_SP
 
 class SettingsStore(context: Context) {
 
@@ -114,6 +127,11 @@ class SettingsStore(context: Context) {
         val unit: String,
         val note: String = "",
     ) {
+        TEXT_SIZE(
+            "Text size", intPreferencesKey("baseTextSp"),
+            TEXT_SIZE_RANGE, 1, "pt",
+            "The size of anything that matters. Headings stay bigger and notes stay smaller, in proportion",
+        ),
         ALERT_DELAY(
             "Sounds again every", intPreferencesKey("alertDelayMinutes"), 10..60, 5, "min",
             "Ten is a floor: Android throttles exact alarms in Doze to about one every nine minutes",
@@ -177,6 +195,7 @@ class SettingsStore(context: Context) {
     }
 
     fun valueOf(settings: Settings, setting: IntSetting): Int = when (setting) {
+        IntSetting.TEXT_SIZE -> settings.textSp
         IntSetting.ALERT_DELAY -> settings.alertDelayMinutes
         IntSetting.DOSE_WINDOW -> settings.doseWindowHours
         IntSetting.HOME_OFFSET -> settings.homeOffsetMinutes
@@ -202,6 +221,7 @@ class SettingsStore(context: Context) {
         val defaults = Settings()
         fun int(setting: IntSetting, fallback: Int) = this[setting.key] ?: fallback
         return Settings(
+            baseTextSp = int(IntSetting.TEXT_SIZE, defaults.baseTextSp),
             alertDelayMinutes = int(IntSetting.ALERT_DELAY, defaults.alertDelayMinutes),
             doseWindowHours = int(IntSetting.DOSE_WINDOW, defaults.doseWindowHours),
             homeOffsetMinutes = int(IntSetting.HOME_OFFSET, defaults.homeOffsetMinutes),
