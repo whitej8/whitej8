@@ -10,6 +10,7 @@ import com.dosed.data.db.entities.DoseEventEntity
 import com.dosed.data.db.entities.DoseLineEntity
 import androidx.room.withTransaction
 import com.dosed.data.settings.Settings
+import com.dosed.domain.DoseReadiness
 import com.dosed.domain.DoseSchedule
 import com.dosed.domain.DoseStatus
 import com.dosed.domain.DoseTimeFormat
@@ -38,14 +39,21 @@ class DoseCoordinator(private val app: DosedApp) {
             DoseSchedule.SlotSpec(it.id, it.minuteOfDay, it.daysOfWeek)
         }
 
-        closePastDoses(now, settings)
+        // Which dose times are actually set up. Everything below concerns these and no others:
+        // a dose time with no medicines in it, or with one the camera has never been shown, is
+        // not opened, not sounded, not closed and not reported (see DoseReadiness).
+        val ready = mutableSetOf<Long>()
+        for (slot in slots) if (readyFor(slot.id)) ready += slot.id
 
-        if (slots.isEmpty()) {
+        closePastDoses(now, settings, ready)
+
+        if (ready.isEmpty()) {
             cancelWake()
             return
         }
 
         val occurrences = DoseSchedule.occurrences(slots, now, zone, settings.windows)
+            .filter { it.slotId in ready }
         val live = occurrences.filter { it.isLiveAt(now) }
 
         for (occurrence in live) {
@@ -71,7 +79,7 @@ class DoseCoordinator(private val app: DosedApp) {
      * finish, which is seconds; the dose screen merely being open is not a hold, because an
      * unbounded one would be this invariant with a hole in it (SPEC.md section 2).
      */
-    private suspend fun closePastDoses(now: Instant, settings: Settings) {
+    private suspend fun closePastDoses(now: Instant, settings: Settings, ready: Set<Long>) {
         val log = app.database.doseLog()
         for (event in log.openList()) {
             // Not `?: continue`. The cutoff is a rule about the dose time, and a dose whose
@@ -81,21 +89,56 @@ class DoseCoordinator(private val app: DosedApp) {
                 storedCutoffUtcMillis = log.alarmState(event.id)?.missedCutoffUtcMillis,
                 settings = settings.windows,
             )
-            if (now.toEpochMilli() < cutoff) continue
-
-            log.close(
-                id = event.id,
-                status = DoseStatus.MISSED,
-                closedUtcMillis = cutoff,
-                clearedByHand = false,
-                checkVerdict = null,
-                photoPath = null,
+            val closing = DoseReadiness.closing(
+                slotReady = event.slotId in ready,
+                pastCutoff = now.toEpochMilli() >= cutoff,
             )
-            log.deleteAlarmState(event.id)
-            app.notifications.cancelDose(event.id)
-            app.caregiver.doseMissed(event)
+            when (closing) {
+                DoseReadiness.Closing.LEAVE_OPEN -> continue
+
+                // Thrown away rather than recorded as missed. These are the doses the previous
+                // build was reporting: opened for a dose time that was never finished being set
+                // up, impossible to clear because the check had nothing to compare against, and
+                // then marked missed at the cutoff. Discarding also keeps them from all closing
+                // at once, in a heap of messages, the moment setup is finally completed.
+                //
+                // A dose time can also stop being ready, by having a reference deleted while one
+                // of its doses is open. That dose is discarded too, and that is the right end
+                // for it: it could no longer be cleared, so the only other end available was a
+                // miss that nobody could have prevented.
+                DoseReadiness.Closing.DISCARD -> {
+                    log.deleteEvent(event.id)
+                    app.notifications.cancelDose(event.id)
+                }
+
+                DoseReadiness.Closing.MISS -> {
+                    log.close(
+                        id = event.id,
+                        status = DoseStatus.MISSED,
+                        closedUtcMillis = cutoff,
+                        clearedByHand = false,
+                        checkVerdict = null,
+                        photoPath = null,
+                    )
+                    log.deleteAlarmState(event.id)
+                    app.notifications.cancelDose(event.id)
+                    app.caregiver.doseMissed(event)
+                }
+            }
         }
     }
+
+    /**
+     * Is this dose time set up well enough to be reminded about?
+     *
+     * Medicines in it, and every one of them photographed. `unphotographedIn` already counts a
+     * reference with no size on it as missing, so a dose time cannot be ready on the strength of
+     * a photograph the size check will reject later.
+     */
+    private suspend fun readyFor(slotId: Long): Boolean = DoseReadiness.ready(
+        medicines = app.database.schedule().itemList(slotId).size,
+        unphotographed = app.database.medicines().unphotographedIn(slotId),
+    )
 
     /** A dose that is live has a row from the moment it opens, so it can be cleared early. */
     /**

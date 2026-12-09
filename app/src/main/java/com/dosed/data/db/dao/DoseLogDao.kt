@@ -65,6 +65,18 @@ interface DoseLogDao {
     @Update
     suspend fun updateEvent(event: DoseEventEntity)
 
+    /**
+     * Throw an event away, lines and alarm state with it, both of which cascade.
+     *
+     * The only caller is the coordinator discarding a dose for a time that was never finished
+     * being set up. Nothing that happened is deleted by this: an event is created when a dose
+     * time comes round, before anybody has done anything about it, and one for a dose time with
+     * no medicines in it is a row the app invented. Closing a dose is [close], and that is what
+     * every real dose goes through.
+     */
+    @Query("DELETE FROM dose_events WHERE id = :id")
+    suspend fun deleteEvent(id: Long)
+
     @Query(
         """
         UPDATE dose_events

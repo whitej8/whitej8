@@ -20,7 +20,13 @@ import kotlin.math.sqrt
 data class Descriptor(
     /** Normalised Lab histogram. Weighted high: a phone reads colour far better than an imprint. */
     val colour: DoubleArray,
-    /** Short side over long side. 1.0 round, about 0.4 a capsule. */
+    /**
+     * Short side over long side. 1.0 round, about 0.4 a capsule.
+     *
+     * From the pill's own box, not the upright one around it. A caplet lying at 45 degrees
+     * fills an upright box nearly square, which reads as a round tablet: the shape gate would
+     * then strike out the medicine it actually is, and a correct dose would be reported wrong.
+     */
     val aspect: Double,
     /** 4πA/P². 1.0 a circle. */
     val circularity: Double,
@@ -49,7 +55,7 @@ data class Descriptor(
             embedding: DoubleArray? = null,
         ): Descriptor = Descriptor(
             colour = histogram(lab, region),
-            aspect = region.aspect,
+            aspect = OrientedBox.of(region)?.aspect ?: region.aspect,
             circularity = region.circularity,
             sizeRatio = if (largestLongSide <= 0) {
                 1.0

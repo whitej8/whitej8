@@ -89,11 +89,41 @@ interface MedicineDao {
         WHERE i.slotId = :slotId AND m.active = 1 AND m.requiresImage = 1
           AND (
                 SELECT COUNT(*) FROM med_references r
-                WHERE r.medicationId = m.id AND r.shape = 0
+                WHERE r.medicationId = m.id AND r.shape = 0 AND r.widthMm IS NOT NULL
               ) < (CASE WHEN m.needsBackFace = 1 THEN 2 ELSE 1 END)
         """,
     )
     suspend fun unphotographedIn(slotId: Long): Int
+
+    /**
+     * How many dose times are finished: medicines in them, every one photographed.
+     *
+     * **This is what "setup is complete" means, and it is the only honest answer to it.** The
+     * app used to open on Today as soon as a flag called `setupSeen` was set, and that flag is
+     * set when the wizard is left, however far through it that was. Setup had never once been
+     * completed on the phone it was being tested on, and the app opened on Today every time
+     * (user, 2026-12-09). A dose time that can actually be checked cannot be faked by backing
+     * out of a screen.
+     *
+     * The inner condition is [unphotographedIn], written out: a dose time is finished when no
+     * medicine in it is still owed a reference the size check can use.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM dose_slots s
+        WHERE EXISTS (SELECT 1 FROM dose_slot_items i WHERE i.slotId = s.id)
+          AND NOT EXISTS (
+                SELECT 1 FROM medications m
+                INNER JOIN dose_slot_items i ON i.medicationId = m.id
+                WHERE i.slotId = s.id AND m.active = 1 AND m.requiresImage = 1
+                  AND (
+                        SELECT COUNT(*) FROM med_references r
+                        WHERE r.medicationId = m.id AND r.shape = 0 AND r.widthMm IS NOT NULL
+                      ) < (CASE WHEN m.needsBackFace = 1 THEN 2 ELSE 1 END)
+              )
+        """,
+    )
+    suspend fun finishedDoseTimes(): Int
 
     /** Every shape this medicine has been photographed in, lowest first. */
     @Query("SELECT DISTINCT shape FROM med_references WHERE medicationId = :medicationId ORDER BY shape")
@@ -105,6 +135,13 @@ interface MedicineDao {
     /**
      * Which medicines in a dose are still missing a face. Reference photos are required for any
      * medicine in a dose, so this is what the walkthrough works through.
+     *
+     * **A face with no size on it does not count, here or in [unphotographedIn].** The camera
+     * will not store one any more: a photograph with no card or coin in it cannot be measured,
+     * and a reference with no size can never be size checked, which is the whole of what tells
+     * 150 mg from 100 mg of the same tablet. Builds before bc022 stored them quietly, so rows
+     * like that are on devices; they are asked for again rather than left to fail the size
+     * check of every dose from now on (user, 2026-12-07).
      */
     @Query(
         """
@@ -113,7 +150,7 @@ interface MedicineDao {
         WHERE m.active = 1 AND m.requiresImage = 1
           AND (
                 SELECT COUNT(*) FROM med_references r
-                WHERE r.medicationId = m.id AND r.shape = 0
+                WHERE r.medicationId = m.id AND r.shape = 0 AND r.widthMm IS NOT NULL
               ) < (CASE WHEN m.needsBackFace = 1 THEN 2 ELSE 1 END)
         ORDER BY m.name COLLATE NOCASE
         """,

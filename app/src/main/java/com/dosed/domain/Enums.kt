@@ -86,31 +86,43 @@ enum class MedicationForm {
      * is a pill (SPEC.md section 9). [second] is the other face: pills get turned over, and a
      * bottle or an inhaler gets its other side, because every medicine is enrolled from two sides.
      */
-    fun referenceWording(second: Boolean, ruler: String = "card"): String = when (this) {
+    fun referenceWording(
+        second: Boolean,
+        ruler: String = "card",
+        /**
+         * The medicine, named and with its strength: "folic acid 1 mg".
+         *
+         * The instruction said "Put 2 pills down", and somebody read it as 2 of whatever was to
+         * hand and laid every bottle out on the table (user, 2026-12-07). It is 2 of one
+         * medicine, and the only way to say which one is to say which one. The title bar above
+         * says it too, and that was not enough: the sentence is what gets read.
+         */
+        item: String = "pills",
+    ): String = when (this) {
         TABLET, CAPSULE ->
-            if (second) "Now turn it over, $ruler still beside it."
-            else "Put 2 pills down with your $ruler, one face up and one face down."
+            if (second) "Now turn the $item over, $ruler still beside it."
+            else "Put 2 $item down with your $ruler, one face up and one face down."
         HALF_TABLET ->
-            if (second) "Now turn it over, $ruler still beside it."
-            else "Put the half down with your $ruler beside it."
+            if (second) "Now turn the $item over, $ruler still beside it."
+            else "Put the half $item down with your $ruler beside it."
         LIQUID, DROPS ->
-            if (second) "Now turn the bottle round, $ruler still beside it."
-            else "Stand the bottle with your $ruler beside it, label facing you."
+            if (second) "Now turn the $item bottle round, $ruler still beside it."
+            else "Stand the $item bottle with your $ruler beside it, label facing you."
         INHALER ->
-            if (second) "Now turn it round, $ruler still beside it."
-            else "Stand the inhaler with your $ruler beside it, label facing you."
+            if (second) "Now turn the $item inhaler round, $ruler still beside it."
+            else "Stand the $item inhaler with your $ruler beside it, label facing you."
         INJECTION ->
-            if (second) "Now turn it over, $ruler still beside it."
-            else "Put the pen down with your $ruler beside it, label facing you."
+            if (second) "Now turn the $item pen over, $ruler still beside it."
+            else "Put the $item pen down with your $ruler beside it, label facing you."
         PATCH ->
-            if (second) "Now turn it over, $ruler still beside it."
-            else "Put the patch down with your $ruler beside it."
+            if (second) "Now turn the $item patch over, $ruler still beside it."
+            else "Put the $item patch down with your $ruler beside it."
         CREAM ->
-            if (second) "Now turn it round, $ruler still beside it."
-            else "Stand the tube with your $ruler beside it, label facing you."
+            if (second) "Now turn the $item tube round, $ruler still beside it."
+            else "Stand the $item tube with your $ruler beside it, label facing you."
         UNKNOWN ->
-            if (second) "Now turn it over, $ruler still beside it."
-            else "Put it down with your $ruler beside it."
+            if (second) "Now turn the $item over, $ruler still beside it."
+            else "Put the $item down with your $ruler beside it."
     }
 
     /**
@@ -126,7 +138,7 @@ enum class MedicationForm {
     fun referenceAlternative(second: Boolean): String? = when {
         second -> null
         this == TABLET || this == CAPSULE ->
-            "Or if you prefer, use 1 pill and I'll prompt for a 2nd image."
+            "Or if you prefer, put 1 down and I'll ask for a 2nd photo of its other side."
         else -> null
     }
 }

@@ -140,27 +140,50 @@ object DoseCheck {
 
         val largest = regions.maxOf { it.longSide }
         val described = regions.map { it to Descriptor.of(lab, it, largest) }
+        val scale = CardScale.find(lab)?.mmPerPixel
 
-        // 1. Fill by match, against the whole enrolled set.
+        // 1. Fill by match, against the whole enrolled set, asking shape then size then colour.
+        // [Match] does the ordering; what is left here is what to do with a region it could not
+        // place. It used to be one nearest-descriptor lookup in which colour carried 72% of the
+        // weight and size none, which named two white tablets after each other (user,
+        // 2026-12-07).
+        val seen = described.map { (region, descriptor) ->
+            val box = OrientedBox.of(region)
+            Match.Seen(
+                longSidePx = box?.longSide ?: region.longSide.toDouble(),
+                shortSidePx = box?.shortSide ?: region.shortSide.toDouble(),
+                descriptor = descriptor,
+                measurable = !region.split,
+            )
+        }
+        val matches = Match.run(
+            seen,
+            enrolled.map { Match.Candidate(it.medicineId, it.name, it.faces, it.size) },
+            scale,
+        )
+
         val matchedTo = HashMap<Long, Int>()
         // Which region was matched to which medicine, kept for the size check in step 5.
         val matchedRegions = mutableListOf<Pair<Long, Segmenter.Region>>()
         val unattempted = mutableListOf<Pair<Segmenter.Region, Descriptor>>()
         var unknown = 0
 
-        for ((region, descriptor) in described) {
-            val best = enrolled
-                .map { it to it.faces.minOfOrNull { face -> Distance.between(descriptor, face) } }
-                .filter { it.second != null }
-                .minByOrNull { it.second!! }
-
-            val distance = best?.second
+        for ((index, match) in matches.withIndex()) {
+            val (region, descriptor) = described[index]
+            val candidate = match.candidate
+            val accepted = candidate != null && when (match.decidedBy) {
+                // A size that agrees is acceptance in its own right. Colour is the weaker
+                // signal and the one that got this wrong, so it does not get to veto a
+                // measurement that holds.
+                Match.Decided.SIZE -> true
+                Match.Decided.COLOUR -> match.colourDistance <= Distance.CONFIDENT
+                Match.Decided.NOTHING -> false
+            }
             when {
-                best == null || distance == null -> unknown++
-
-                distance <= Distance.CONFIDENT -> {
-                    matchedTo[best.first.medicineId] = (matchedTo[best.first.medicineId] ?: 0) + 1
-                    matchedRegions += best.first.medicineId to region
+                accepted -> {
+                    matchedTo[candidate!!.medicineId] =
+                        (matchedTo[candidate.medicineId] ?: 0) + 1
+                    matchedRegions += candidate.medicineId to region
                 }
 
                 // Not close to anything, but small or cut off at the edge: the matcher could not
@@ -269,7 +292,7 @@ object DoseCheck {
                 )
             }
 
-        return when (val size = SizeCheck.check(candidates, CardScale.find(lab)?.mmPerPixel)) {
+        return when (val size = SizeCheck.check(candidates, scale)) {
             is SizeCheck.Verdict.Disagrees -> Outcome(
                 Verdict.NotRight(size.because, "Please check your dosage and try again."),
                 embedderAvailable,

@@ -73,6 +73,17 @@ data class Settings(
      */
     val setupSeen: Boolean = false,
     /**
+     * Which step of setup it had got to, by name. Empty means the beginning.
+     *
+     * The step used to live only in saved instance state, which survives a rotation and nothing
+     * else: a new build over the top kept every medicine and every dose time and still reopened
+     * setup at the permissions screen, so the way back to where they were was tapping forward
+     * through screens they had already filled in (user, 2026-12-07). Stored by name rather than
+     * by number, so a step inserted or moved cannot send somebody to the wrong screen; a name
+     * that no longer exists falls back to the beginning. Cleared when setup is finished.
+     */
+    val setupStep: String = "",
+    /**
      * How big the text that carries information is, in sp. Zero means never set.
      *
      * Not a scale factor and not a preference tucked away in Settings: it is asked for on the
@@ -192,6 +203,9 @@ class SettingsStore(context: Context) {
             "Leads every message to your caregiver, who may be looking after more than one person",
         ),
         ALARM_SOUND("Alarm sound", stringPreferencesKey("alarmSoundUri")),
+
+        /** Not shown on the settings screen: it is state, not a choice to make there. */
+        SETUP_STEP("Where setup had got to", stringPreferencesKey("setupStep")),
     }
 
     fun valueOf(settings: Settings, setting: IntSetting): Int = when (setting) {
@@ -239,6 +253,7 @@ class SettingsStore(context: Context) {
             fullScreenAlarm = this[BooleanSetting.FULL_SCREEN_ALARM.key] ?: defaults.fullScreenAlarm,
             autoSplitDay = this[BooleanSetting.AUTO_SPLIT.key] ?: defaults.autoSplitDay,
             setupSeen = this[BooleanSetting.SETUP_SEEN.key] ?: defaults.setupSeen,
+            setupStep = this[TextSetting.SETUP_STEP.key] ?: defaults.setupStep,
             alarmSoundUri = this[TextSetting.ALARM_SOUND.key],
             organizerRows = int(IntSetting.ORGANIZER_ROWS, defaults.organizerRows),
             organizerColumns = int(IntSetting.ORGANIZER_COLUMNS, defaults.organizerColumns),

@@ -1,5 +1,6 @@
 package com.dosed.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.dosed.vision.SizeReference
 
@@ -33,30 +37,53 @@ import com.dosed.vision.SizeReference
 fun SizeReferencePicker(
     selected: SizeReference?,
     question: String = "What are you using for size reference?",
+    /** White over the camera, where the screen's own ink would be dark navy on black. */
+    textColor: Color? = null,
     onPick: (SizeReference) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(question, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = question,
+            style = MaterialTheme.typography.bodyLarge,
+            color = textColor ?: Color.Unspecified,
+        )
         Spacer(Modifier.height(4.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            // Buttons, because they are buttons. They were filter chips, which are drawn as
+            // outlines a hair wider than the word in them, and nobody could tell they were
+            // meant to be pressed (user, 2026-12-07). The one that is chosen is filled in; the
+            // rest carry a border heavy enough to read as a control on its own.
             SizeReference.entries.forEach { option ->
-                FilterChip(
-                    selected = selected == option,
-                    onClick = { onPick(option) },
-                    label = { Text(option.choice) },
-                )
+                val picked = selected == option
+                val label: @Composable () -> Unit = {
+                    Text(option.choice, style = MaterialTheme.typography.titleMedium)
+                }
+                if (picked) {
+                    Button(
+                        onClick = { onPick(option) },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    ) { label() }
+                } else {
+                    OutlinedButton(
+                        onClick = { onPick(option) },
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    ) { label() }
+                }
             }
         }
         Text(
-            text = "A coin has to be named. A quarter, a dime, a nickel and a penny are all " +
-                "different sizes, and a photo with no ruler in it cannot tell me which one is " +
-                "lying there.",
+            text = "Card means any card the size of a bank card, expired or not. A coin has to " +
+                "be named: a quarter, a dime, a nickel and a penny are all different sizes, and " +
+                "a photo with no ruler in it cannot tell me which one is lying there.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = textColor?.copy(alpha = 0.85f) ?: MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

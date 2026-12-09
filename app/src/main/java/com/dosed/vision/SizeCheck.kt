@@ -44,6 +44,24 @@ object SizeCheck {
     const val TOLERANCE_FRACTION = 0.08
     const val TOLERANCE_MM = 0.5
 
+    /**
+     * The same allowance, for the harder measurement: no ruler in the frame, so the pills are
+     * being measured against each other rather than against a known length.
+     *
+     * Wider than [TOLERANCE_FRACTION] because the error is wider. An absolute measurement
+     * carries one pill's segmentation error and the ruler's. This carries two pills' worth, and
+     * on top of that the two are not the same height off the table: a 7 mm thick tablet sits
+     * closer to the lens than a 3 mm one and photographs larger than its footprint, which no
+     * segmenter can take out.
+     *
+     * Measured, not guessed. On a dose of three tablets photographed twice a second apart, the
+     * correct reading came to 7.6% and 8.2% while the nearest wrong reading came to 32% and
+     * 34%, so this sits with room on both sides. It is a backstop and not the discriminator:
+     * [Match] separates the candidates by ranking them, where the correct reading sat four
+     * times clear, and this only catches a frame where even the best reading is implausible.
+     */
+    const val CONSISTENCY_TOLERANCE = 0.15
+
     /** One pill as the segmenter found it, in pixels. */
     data class Measured(val longSidePx: Int, val shortSidePx: Int)
 
@@ -104,16 +122,35 @@ object SizeCheck {
      * have to imply the same one.
      */
     private fun consistent(candidates: List<Candidate>): Verdict {
-        val scales = candidates.map { candidate ->
-            candidate to (candidate.known!!.lengthMm / candidate.seen.longSidePx)
+        // Both sides of every pill, not just the long one. Length alone was the weaker half of
+        // the measurement: the two white tablets that prompted this differ by 7% along their
+        // length and 18% across their width (user, 2026-12-07).
+        val scales = candidates.flatMap { candidate ->
+            val known = candidate.known!!
+            buildList {
+                if (candidate.seen.longSidePx > 0 && known.lengthMm > 0) {
+                    add(candidate to known.lengthMm / candidate.seen.longSidePx)
+                }
+                if (candidate.seen.shortSidePx > 0 && known.widthMm > 0) {
+                    add(candidate to known.widthMm / candidate.seen.shortSidePx)
+                }
+            }
         }
+        if (scales.isEmpty()) return Verdict.NotKnown
         val smallest = scales.minBy { it.second }
         val largest = scales.maxBy { it.second }
         if (smallest.second <= 0.0) return Verdict.NotKnown
 
         // Two pills implying scales this far apart cannot both be what they were matched to.
         val spread = largest.second / smallest.second
-        if (spread - 1.0 <= TOLERANCE_FRACTION) return Verdict.Agrees
+        if (spread - 1.0 <= CONSISTENCY_TOLERANCE) return Verdict.Agrees
+
+        // One pill disagreeing with itself: its own proportions are not that medicine's.
+        if (largest.first === smallest.first) {
+            return Verdict.Disagrees(
+                "${largest.first.name} is not the right shape for what it was matched to.",
+            )
+        }
 
         // Which of the two is wrong is not knowable from the sizes alone, so both are named. The
         // screen is telling somebody to look, not delivering a verdict on one pill.

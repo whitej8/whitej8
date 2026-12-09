@@ -32,8 +32,14 @@ enum class SizeReference(
     val millimetres: Double,
     val copper: Boolean = false,
 ) {
-    /** The long edge of any card of the usual shape. */
-    CARD("card", "Magnetic Stripe Card (or similar)", 85.60),
+    /**
+     * The long edge of any card of the usual shape.
+     *
+     * The choice reads "Card" and not "Magnetic Stripe Card (or similar)": that was too long for
+     * the button it sits in (user, 2026-12-07), and what counts as a card is said under the
+     * buttons where there is room for it.
+     */
+    CARD("card", "Card", 85.60),
 
     /** US 25c, 24.26 mm. */
     QUARTER("quarter", "Quarter", 24.26),

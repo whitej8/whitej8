@@ -1,4 +1,4 @@
-import java.io.File
+﻿import java.io.File
 
 plugins {
     alias(libs.plugins.android.application)
@@ -19,7 +19,7 @@ plugins {
  * label, and, after `python tools/make_launcher_icons.py bcNNN`, the badge on the icon. Dosed is
  * sideloaded, so the icon and the label are the only places the build is visible on the phone.
  */
-val buildCandidate = "bc020"
+val buildCandidate = "bc027"
 
 /**
  * What this candidate is being called.

@@ -29,8 +29,18 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** What the camera asks for when the only thing missing is a steady hand. */
-internal const val HOLD_STILL = "Hold still"
+/**
+ * What the camera says before it has anything else to say.
+ *
+ * It was "Hold still", from when the camera fired by itself and stillness was the last thing it
+ * waited for. Nothing waits for stillness now: the photograph is taken when the person presses
+ * the shutter (user, 2026-12-07), so the opening line says that instead of asking for something
+ * that no longer matters.
+ */
+internal const val TAKE_THE_PHOTO = "Hold the dose in frame and take the photo"
+
+/** What it says between the press and the check, because measuring is not instant. */
+internal const val WORKING_ON_IT = "Got it. Working on it."
 
 /**
  * One dose, from the camera opening to the dose closing.
@@ -47,12 +57,13 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         val nothingToPhotograph: Boolean = false,
         val checking: Boolean = false,
         /**
-         * What the camera says while it waits: hold still, or what is missing from the frame.
+         * What the camera says while it waits: what is missing from the frame, or that it looks
+         * right and the shutter is there to press.
          *
          * It was the fixed words "Hold still", which was the only thing the camera ever knew to
          * ask for, because stillness was the only thing it waited for (user, 2026-12-04).
          */
-        val hint: String = HOLD_STILL,
+        val hint: String = TAKE_THE_PHOTO,
         /** What the check said, shown over the live preview with the one change that would fix it. */
         val problem: String? = null,
         val fix: String? = null,

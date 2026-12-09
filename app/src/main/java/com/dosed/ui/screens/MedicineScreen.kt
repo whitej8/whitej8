@@ -19,7 +19,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import com.dosed.vision.SizeReference
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +39,6 @@ import com.dosed.ui.common.DosedScreen
 import com.dosed.ui.common.HairLine
 import com.dosed.ui.common.QuietButton
 import com.dosed.ui.common.SectionLabel
-import com.dosed.ui.common.SizeReferencePicker
 import com.dosed.ui.common.Stepper
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -225,12 +223,9 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
     var shape by rememberSaveable { mutableIntStateOf(0) }
     val camera = rememberCameraGrant { capturing = true }
 
-    // Named on the way to the camera rather than kept in Settings (user, 2026-12-04): the
-    // retake is the moment the card or the coin is in somebody's hand. Held as the name so it
-    // survives the process dying behind the camera, the way `capturing` and `shape` do.
-    var referenceName by rememberSaveable { mutableStateOf<String?>(null) }
-    var picking by rememberSaveable { mutableStateOf(false) }
-    val sizeReference = SizeReference.named(referenceName)
+    // Nothing is named on the way to the camera any more. The card is the only reference
+    // there is, the camera draws a box the shape of one, and filling that box is what sets the
+    // scale (user, 2026-12-08).
 
     if (capturing && medicine != null && shape > 0) {
         ReferenceCamera(
@@ -241,7 +236,6 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
                 model.tookShape(shape, measured.widthMm, measured.lengthMm)
             },
             onCancel = { capturing = false },
-            reference = sizeReference,
         )
         return
     }
@@ -358,23 +352,14 @@ fun MedicineScreen(medicineId: Long, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // Picking the ruler is what starts the camera here: a chip and then a button would
-            // be two taps and a button that does nothing until the chip is tapped.
-            if (picking) {
-                SizeReferencePicker(
-                    selected = null,
-                    question = "What are you using for size reference?",
-                ) { chosen ->
-                    referenceName = chosen.name
-                    picking = false
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Straight to the camera. There is nothing to choose first.
+                QuietButton("Photograph Another Shape") {
                     scope.launch {
                         shape = model.nextShape()
                         if (camera.granted) capturing = true else camera.request()
                     }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                QuietButton("Photograph Another Shape") { picking = true }
                 if (state.shapes > 1) {
                     Spacer(Modifier.width(8.dp))
                     QuietButton("Forget Extra Shapes") { model.forgetExtraShapes() }

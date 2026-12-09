@@ -5,8 +5,14 @@ import kotlin.math.abs
 /**
  * When the camera takes the photo by itself.
  *
- * No shutter tap and no confirm step: the pills are in frame, in focus and steady, and it fires
- * (SPEC.md section 5).
+ * **Nothing calls this. It is a v2 feature and it is wired to nothing** (user, 2026-12-07). Both
+ * cameras fired by themselves once the pills were in frame, in focus and steady, with a shutter
+ * offered after fifteen seconds of that not happening. Across bc013 to bc019 it did not work on
+ * a real phone over a real pill: the hold went from a second to 0.2 s, the comparison moved off
+ * the previous frame, a ceiling was added that fired anyway, and the screen still said "Hold
+ * still". The shutter is the only thing that captures now. This file and its tests are kept,
+ * untouched, for whoever comes back to it; the dead ends are written down in SPEC.md under
+ * "The shutter" so they are not walked a second time.
  *
  * **Steady for as little time as it can be.** A second is not a realistic thing to ask of
  * somebody holding a phone over a pill (user, 2026-12-05), and most of what that second was

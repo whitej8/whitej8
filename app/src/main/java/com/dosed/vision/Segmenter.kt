@@ -1,4 +1,4 @@
-package com.dosed.vision
+﻿package com.dosed.vision
 
 import kotlin.math.PI
 import kotlin.math.max
@@ -19,6 +19,27 @@ object Segmenter {
     /** Keep regions between these fractions of the frame. Smaller is noise, larger is the hand. */
     const val MINIMUM_AREA_FRACTION = 0.0015
     const val MAXIMUM_AREA_FRACTION = 0.25
+
+    /**
+     * How small a piece has to be before it is dropped rather than offered to the joining.
+     *
+     * An eighth of the smallest region worth keeping. Joining is a repair for one pill arriving
+     * in pieces, so a piece has to be big enough to be part of a pill: anything under this would
+     * need eight of its own kind joined together before it could reach the floor, and what it
+     * really is is a speck of surface texture, a shadow edge or sensor noise.
+     *
+     * It is a limit on the work as much as on the result. The joining compares every remaining
+     * piece with every other and starts again after each join, so a photograph of a table with
+     * several hundred specks in it took minutes and allocated through them: the screen said
+     * "Scanning for folic acid 1 mg" and stayed there (user, 2026-12-07).
+     */
+    const val SPECK_FRACTION = 0.125
+
+    /** The most pieces the joining will consider, largest first. */
+    const val JOIN_CANDIDATES = 48
+
+    /** The most joins one call will make. A pill does not arrive in two dozen pieces. */
+    const val JOIN_PASSES = 24
 
     /**
      * How far from the background colour a pixel has to be to be part of something, at least.
@@ -60,7 +81,33 @@ object Segmenter {
     /** Only pieces nearer than this, relative to the smaller one's long side, are considered. */
     private const val BROKEN_PILL_GAP = 0.25
 
-    /** Above this much of the frame, the split is wrong and is tried again on what is left. */
+    /**
+     * Above this much of the frame, the split is wrong and is tried again on what is left.
+     *
+     * **A light grained table fails quietly underneath this, and lowering it is not the fix**
+     * (user, 2026-12-07). Three medicines were photographed beside a nickel on a wooden kitchen
+     * table. The first split calls 19% to 25% of each frame foreground, far more than the 8%
+     * the objects actually cover but just under this cap, so the loop never runs, the grain
+     * stays in, and the coin and the tablets come back glued into one piece. `CoinScale` finds
+     * nothing round in it and no reference records a size. Dark leather fails loudly, at two
+     * thirds of the frame; pale wood fails one notch under the alarm.
+     *
+     * Lowering the cap was tried and measured against every real frame in the suite:
+     *
+     * | cap | leather | wood: oval / caplet / round |
+     * | --- | --- | --- |
+     * | 0.30 | passes | no coin, no coin, no coin |
+     * | 0.20 | passes | no coin, no coin, **coin at 118 px** |
+     * | 0.18 | passes, card 246 px to 230 px | no coin, no coin, **coin at 118 px** |
+     * | 0.15 | **fails**, card lost entirely | no coin, no coin, **coin at 118 px** |
+     *
+     * A hand-swept threshold does find the right disc in all three wood frames, at a distance
+     * of 30. The loop cannot land there: its passes are Otsu over the tail, and on the oval
+     * frame they step 23 to 37 straight over it. So the cap is the wrong dial. What the wood
+     * needs is a different separation, not a different number of passes over the same one: the
+     * grain is strongly orange and every pill and coin is near neutral, which hue separates and
+     * distance from one average colour does not.
+     */
     const val MAXIMUM_FOREGROUND_FRACTION = 0.30
     private const val EXTRA_PASSES = 3
 
@@ -90,7 +137,7 @@ object Segmenter {
         /** Short over long: 1.0 round, about 0.4 a capsule. Scale free on purpose. */
         val aspect: Double get() = if (longSide == 0) 0.0 else shortSide.toDouble() / longSide
 
-        /** 4πA/P², 1.0 a circle. Also scale free. */
+        /** 4Ï€A/PÂ², 1.0 a circle. Also scale free. */
         val circularity: Double
             get() = if (perimeter == 0) 0.0 else (4.0 * PI * area) / (perimeter.toDouble() * perimeter)
 
@@ -136,7 +183,12 @@ object Segmenter {
      * groups of pixels that are actually there. [BACKGROUND_DELTA_E] is the floor, so a frame with
      * nothing in it cannot produce a hair-trigger threshold.
      */
-    fun foregroundDelta(lab: LabImage, backgroundColour: Lab): Double {
+    fun foregroundDelta(
+        lab: LabImage,
+        backgroundColour: Lab,
+        /** Exposed so the cap can be measured against a corpus rather than argued about. */
+        maximumForeground: Double = MAXIMUM_FOREGROUND_FRACTION,
+    ): Double {
         val pixels = lab.pixels
         if (pixels.size <= 0) return BACKGROUND_DELTA_E
         val histogram = IntArray(DELTA_BINS)
@@ -151,7 +203,7 @@ object Segmenter {
         // of the frame as foreground, it has separated the lit part of the surface from the dark
         // part rather than the objects from the surface, so it splits what is left again. On the
         // leather chair this is the difference between one blob of card-and-sofa and a card.
-        while (above > pixels.size * MAXIMUM_FOREGROUND_FRACTION && passes < EXTRA_PASSES) {
+        while (above > pixels.size * maximumForeground && passes < EXTRA_PASSES) {
             val tail = IntArray(DELTA_BINS)
             for (value in delta.toInt() until DELTA_BINS) tail[value] = histogram[value]
             val next = otsu(tail, above)
@@ -213,9 +265,19 @@ object Segmenter {
             foreground[index] = lab.at(index).distanceTo(backgroundColour) >= delta
         }
 
-        val found = joinBrokenPills(connectedComponents(foreground, pixels.width, pixels.height))
         val minimum = (pixels.size * MINIMUM_AREA_FRACTION).toInt().coerceAtLeast(12)
         val maximum = (pixels.size * MAXIMUM_AREA_FRACTION).toInt()
+
+        // Specks are dropped before the joining rather than after it. They could never be kept:
+        // the filter below needs [MINIMUM_AREA_FRACTION] of the frame and a speck is a fraction
+        // of that. Leaving them in meant the joining did its pairwise work over every one of
+        // them, hundreds at a time on a textured surface (see [SPECK_FRACTION]).
+        val speck = (minimum * SPECK_FRACTION).toInt().coerceAtLeast(4)
+        val pieces = connectedComponents(foreground, pixels.width, pixels.height)
+            .filter { it.area >= speck }
+            .sortedByDescending { it.area }
+            .take(JOIN_CANDIDATES)
+        val found = joinBrokenPills(pieces)
 
         val kept = found.filter { it.area in minimum..maximum && it.aspect >= MINIMUM_ASPECT }
         return kept.flatMap { region -> splitIfTouching(region, kept, expectedCount) }
@@ -239,8 +301,10 @@ object Segmenter {
         val current = found.toMutableList()
 
         var joined = true
-        while (joined) {
+        var passes = 0
+        while (joined && passes < JOIN_PASSES) {
             joined = false
+            passes++
             pairs@ for (i in current.indices) {
                 for (j in i + 1 until current.size) {
                     val a = current[i]

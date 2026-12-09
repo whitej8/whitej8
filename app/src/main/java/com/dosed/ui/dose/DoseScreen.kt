@@ -59,13 +59,11 @@ import com.dosed.DosedApp
 import com.dosed.domain.CourseFinished
 import androidx.compose.ui.text.style.TextAlign
 import com.dosed.domain.DoseStatus
+import com.dosed.trace
+import com.dosed.traceWarn
 import com.dosed.ui.common.Shutter
 import com.dosed.ui.common.appViewModelFactory
 import com.dosed.ui.common.openAppSettings
-import com.dosed.vision.AutoCapture
-import com.dosed.vision.CaptureGate
-import com.dosed.vision.LabImage
-import com.dosed.vision.QualityGate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -299,59 +297,32 @@ private fun Camera(
      * frame after frame of segmentation and can be minutes late (user, 2026-12-05).
      */
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
-    val autoCapture = remember { AutoCapture() }
 
-    /** Take the next frame, whatever the gate thinks of it. Set by the shutter below. */
+    /**
+     * Take the next frame, whatever the gate thinks of it. Set by the shutter below.
+     *
+     * Only ever used on the budget fallback, where analysis is the capture and there is no
+     * photograph to be had without a frame.
+     */
     val force = remember { AtomicBoolean(false) }
-
-    /** When the pills were first found, for the ceiling on how long stillness may be asked for. */
-    val readySince = remember { AtomicLong(0L) }
-
-    /** When a frame was last analysed. Zero until the first one arrives. */
-    val lastFrameAt = remember { AtomicLong(0L) }
 
     /** When the shutter last went. Zero when no photograph is in flight. */
     val shotAt = remember { AtomicLong(0L) }
     val torch = remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
 
     /**
-     * The shutter takes the photograph itself.
+     * The shutter takes the photograph, and nothing else does.
      *
      * It used to raise [force] for the frame loop to notice, which routed the one control that
      * exists for when the automatic path is not working straight back through the automatic
      * path: no frames, no photograph, and a shutter that does nothing at the moment it is needed
-     * (user, 2026-12-05). Filled in once the camera is bound. On the budget fallback, where
-     * analysis *is* the capture, there is no photograph to be had without a frame, so there the
-     * flag is still the only mechanism there can be.
+     * (user, 2026-12-05). The automatic path itself is gone (user, 2026-12-07). Filled in once
+     * the camera is bound. On the budget fallback, where analysis *is* the capture, there is no
+     * photograph to be had without a frame, so there the flag is still the only mechanism there
+     * can be.
      */
     val shutter = remember { mutableStateOf<(() -> Unit)?>(null) }
     var torchOn by remember { mutableStateOf(false) }
-
-    /** The manual shutter, offered after the camera has had its go and not fired. */
-    var manual by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(SHUTTER_AFTER_MILLIS)
-        manual = true
-    }
-
-    /**
-     * A camera that stops sending frames is said out loud rather than left to look like patience.
-     *
-     * Everything automatic here happens in the analyser, so if frames stop, nothing will fire by
-     * itself and the screen goes on looking exactly as if it were still working.
-     *
-     * **It brings up the shutter and says nothing.** Telling somebody holding a handful of pills
-     * that the camera has stopped sending frames is the app talking about its own insides
-     * (user, 2026-12-05). Nothing here stops the frames, and they keep coming.
-     */
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000L)
-            val last = lastFrameAt.get()
-            if (last == 0L || shotAt.get() != 0L || state.checking) continue
-            if (System.currentTimeMillis() - last > STALLED_AFTER_MILLIS) manual = true
-        }
-    }
 
     /**
      * A photograph that neither saves nor fails is not left to hang.
@@ -414,29 +385,32 @@ private fun Camera(
                         // on screen is a torch, which the preview sees too (user, 2026-12-04).
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                         .build()
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-
                     var captureBound = true
                     provider.unbindAll()
+                    // Preview and capture, and nothing else. No analysis use case is bound,
+                    // because nothing examines a frame before the shutter any more: that work
+                    // is the same work the check does, and doing it thirty times a second to
+                    // answer a question the person answers by looking ran the phone hot for
+                    // nothing (user, 2026-12-07).
                     val bound = runCatching {
                         provider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
                             capture,
-                            analysis,
                         )
-                    }
+                    }.onFailure { traceWarn("dose camera: bind failed", it) }
                     val camera = if (bound.isSuccess) {
                         bound.getOrNull()
                     } else {
-                        // Budget hardware refuses preview, still capture and analysis together.
-                        // Analysis then does the capturing, and the screen says so rather than
-                        // falling back silently (SPEC.md section 5).
+                        // Budget hardware refuses preview and still capture together. Analysis
+                        // then does the capturing, and the screen says so rather than falling
+                        // back silently (SPEC.md section 5).
                         captureBound = false
                         model.analysingPreviewDirectly()
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
                         val fallback = runCatching {
                             provider.bindToLifecycle(
                                 lifecycleOwner,
@@ -446,11 +420,17 @@ private fun Camera(
                             )
                         }
                         if (fallback.isFailure) {
+                            traceWarn("dose camera: fallback bind failed too")
                             model.cameraFailed("The camera could not start.")
                             return@addListener
                         }
+                        // The only analyser there is, and it waits for the shutter.
+                        analysis.setAnalyzer(executor) { frame ->
+                            onFrame(frame, force, model)
+                        }
                         fallback.getOrNull()
                     }
+                    trace("dose camera: bound, captureBound=$captureBound")
 
                     // Focus and exposure are pinned to the middle of the frame and left there,
                     // which is where a handful of pills is: a hand's width away, in the centre.
@@ -473,27 +453,14 @@ private fun Camera(
                     }
 
                     shutter.value = {
+                        trace("dose camera: shutter pressed")
                         if (captureBound) {
-                            model.hint(HOLD_STILL)
                             shoot(capture, shotAt, model, mainExecutor)
+                            model.hint(WORKING_ON_IT)
                         } else {
+                            model.hint(WORKING_ON_IT)
                             force.set(true)
                         }
-                    }
-
-                    analysis.setAnalyzer(executor) { frame ->
-                        lastFrameAt.set(System.currentTimeMillis())
-                        onFrame(
-                            frame,
-                            autoCapture,
-                            force,
-                            readySince,
-                            shotAt,
-                            captureBound,
-                            capture,
-                            model,
-                            mainExecutor,
-                        )
                     }
                 }, ContextCompat.getMainExecutor(viewContext))
 
@@ -561,14 +528,14 @@ private fun Camera(
                             style = MaterialTheme.typography.titleLarge,
                             color = OnBlack,
                         )
-                        if (manual) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Shutter(enabled = shutter.value != null) {
-                                    shutter.value?.invoke()
-                                }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            // On screen from the first frame. It is the only way a photograph
+                            // gets taken now (user, 2026-12-07).
+                            Shutter(enabled = shutter.value != null) {
+                                shutter.value?.invoke()
                             }
                         }
                     }
@@ -606,7 +573,7 @@ private fun Camera(
                     if (!state.escalated) {
                         state.fix?.let {
                             Text(
-                                text = "$it The photo retakes itself when the pills change.",
+                                text = "$it Then take another photo.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = OnBlackMuted,
                             )
@@ -704,21 +671,8 @@ private fun CameraChip(text: String, onClick: (() -> Unit)? = null) {
     )
 }
 
-/**
- * How long the camera gets to fire by itself before there is a shutter.
- *
- * It is a timeout and nothing more: the camera is supposed to work out for itself that the frame
- * is in focus and has the right things in it, and when it cannot, the person takes the picture
- * (user, 2026-12-05). The same fifteen seconds as the reference camera, because it is the same
- * judgement about the same wait.
- */
-private const val SHUTTER_AFTER_MILLIS = 15_000L
-
 /** How long a photograph may be in flight before the screen stops waiting for it. */
 private const val CAPTURE_TIMEOUT_MILLIS = 10_000L
-
-/** How long without an analysed frame before the camera is called stalled rather than patient. */
-private const val STALLED_AFTER_MILLIS = 3_000L
 
 /**
  * Not yet: a timer, or a condition.
@@ -998,84 +952,23 @@ private fun NothingToPhotograph(
 }
 
 /**
- * One analysis frame: what is in it, then steadiness, then the capture.
+ * The budget fallback's frame loop, and nothing else binds an analyser.
  *
- * What is in the frame is asked first and reported every time, and stillness is asked last
- * (user, 2026-12-05). The other way round, which is how this ran, made the whole report
- * conditional on something a hand-held phone never quite achieves: the screen said "Hold still"
- * and nothing else, and what the camera could see was never said at all.
- *
- * Once there is something worth photographing, stillness gets a few seconds (AutoCapture) and
- * then the shutter goes anyway. Stillness is only about blur, and a soft photograph of the right
- * pills beats a screen that asks for ever.
+ * On hardware that refuses preview and still capture together, analysis *is* the capture, so
+ * [force] is the shutter's only way to reach a frame. Every other frame is dropped unexamined:
+ * nothing is measured before the shutter any more (user, 2026-12-07).
  */
 private fun onFrame(
     frame: ImageProxy,
-    autoCapture: AutoCapture,
     force: AtomicBoolean,
-    readySince: AtomicLong,
-    shotAt: AtomicLong,
-    captureBound: Boolean,
-    capture: ImageCapture,
     model: DoseViewModel,
-    executor: java.util.concurrent.Executor,
 ) {
     try {
+        if (!force.getAndSet(false)) return
         val bitmap = runCatching { frame.toBitmap() }.getOrNull() ?: return
-        val small = bitmap.scaledToCheckSize(160)
-        val signature = AutoCapture.signatureOf(small.toPixels())
-
-        // The shutter was pressed: this frame, as it is. The gate is a help and never a cage.
-        if (!force.getAndSet(false)) {
-            val pixels = bitmap.scaledToCheckSize(320).toPixels()
-            when (val quality = QualityGate.check(pixels)) {
-                is QualityGate.Result.Poor -> {
-                    readySince.set(0L)
-                    model.hint(quality.fix)
-                    return
-                }
-
-                QualityGate.Result.Fine -> Unit
-            }
-            when (val gate = CaptureGate.forDose(LabImage(pixels))) {
-                is CaptureGate.Verdict.Wait -> {
-                    readySince.set(0L)
-                    model.hint(gate.say)
-                    return
-                }
-
-                CaptureGate.Verdict.Ready -> Unit
-            }
-
-            val now = System.currentTimeMillis()
-            readySince.compareAndSet(0L, now)
-            val decision = autoCapture.offer(signature, now)
-            if (decision == AutoCapture.Decision.SAME_AS_LAST) {
-                // The screen says the photo retakes itself when the pills change, and it means
-                // it. The ceiling below is about blur and must not reach this.
-                model.hint("Move the pills and it will try again")
-                return
-            }
-            val steady = decision == AutoCapture.Decision.CAPTURE
-            if (!steady &&
-                now - readySince.get() < AutoCapture.READY_FIRES_ANYWAY_MILLIS
-            ) {
-                model.hint(HOLD_STILL)
-                return
-            }
-        }
-
-        readySince.set(0L)
-        model.hint(HOLD_STILL)
-        autoCapture.captured(signature)
-
-        if (!captureBound) {
-            // Analysis is the capture: lower resolution, and said so on screen.
-            model.captured(bitmap.scaledToCheckSize(960))
-            return
-        }
-
-        shoot(capture, shotAt, model, executor)
+        // Analysis is the capture: lower resolution, and said so on screen.
+        trace("dose camera: capturing off the preview, ${bitmap.width}x${bitmap.height}")
+        model.captured(bitmap.scaledToCheckSize(960))
     } finally {
         frame.close()
     }

@@ -213,7 +213,7 @@ class CoinScaleTest {
             assertTrue(it.name, it.label.isNotBlank() && it.choice.isNotBlank())
             assertEquals(it.name, it.label, it.label.lowercase())
         }
-        assertEquals("Magnetic Stripe Card (or similar)", SizeReference.CARD.choice)
+        assertEquals("Card", SizeReference.CARD.choice)
         assertEquals("Penny", SizeReference.PENNY.choice)
     }
 

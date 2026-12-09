@@ -15,16 +15,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import com.dosed.R
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -36,11 +35,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.dosed.data.settings.textSp
-import com.dosed.ui.theme.TEXT_SIZE_RANGE
-import com.dosed.ui.theme.dosedTypography
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,9 +54,14 @@ import com.dosed.ui.common.appViewModelFactory
  * One continuous wizard.
  *
  * Every step runs inside setup rather than sending the person out to another screen and
- * expecting them back: that round trip is what made rotation restart the flow. The step lives in
- * saved state, so the phone rotating with screen position does not start it again (SPEC.md
- * section 14).
+ * expecting them back: that round trip is what made rotation restart the flow.
+ *
+ * **Where it had got to is written down**, by name, and setup opens there. Saved instance state
+ * covers a rotation and nothing else, so a new build over the top kept every medicine and every
+ * dose time and still reopened at the permissions screen, leaving the way back to where they
+ * were as tapping forward through screens already filled in (user, 2026-12-07). It is cleared
+ * when setup is finished, so coming back to it later starts at the beginning
+ * (SPEC.md section 14).
  *
  * **No step exists only to be acknowledged.** There is no welcome screen and no "setup complete"
  * screen: a step earns its place by asking for something or showing something that has to be
@@ -70,12 +69,38 @@ import com.dosed.ui.common.appViewModelFactory
  */
 @Composable
 fun SetupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    val app = LocalContext.current.applicationContext as DosedApp
+    val scope = rememberCoroutineScope()
     val steps = Step.entries
+
+    // Off the disk before anything is drawn, so the first screen is the right screen rather
+    // than the first screen replaced a moment later.
+    val saved by produceState(initialValue = -1) {
+        val name = app.settings.current().setupStep
+        value = steps.indexOfFirst { it.name == name }.coerceAtLeast(0)
+    }
+    if (saved < 0) return
+
+    var step by rememberSaveable(saved) { mutableIntStateOf(saved) }
     val current = steps[step.coerceIn(steps.indices)]
 
+    // Written on arrival at each step rather than on the way out of one, so it is right even
+    // when setup is left by the home button or the process is killed behind the camera.
+    LaunchedEffect(current) {
+        app.settings.setText(SettingsStore.TextSetting.SETUP_STEP, current.name)
+    }
+
     val back: () -> Unit = { if (step == 0) onBack() else step-- }
-    val next: () -> Unit = { if (step < steps.lastIndex) step++ else onBack() }
+    val next: () -> Unit = {
+        if (step < steps.lastIndex) {
+            step++
+        } else {
+            // Finished, so there is nowhere to resume: setup opens at the beginning if it is
+            // ever opened again from the menu.
+            scope.launch { app.settings.setText(SettingsStore.TextSetting.SETUP_STEP, "") }
+            onBack()
+        }
+    }
 
     when (current) {
         Step.MEDICINES -> ImportScreen(
@@ -235,24 +260,6 @@ private fun HomeStep(onBack: () -> Unit, onNext: () -> Unit, onOpen: (String) ->
  */
 @Composable
 private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
-    val app = LocalContext.current.applicationContext as DosedApp
-    val scope = rememberCoroutineScope()
-
-    val saved by produceState(initialValue = -1) { value = app.settings.current().textSp }
-    if (saved < 0) return
-
-    var chosen by rememberSaveable(saved) { mutableIntStateOf(saved) }
-    val save: (Int) -> Unit = { value ->
-        scope.launch { app.settings.setInt(SettingsStore.IntSetting.TEXT_SIZE, value) }
-    }
-
-    // The screen redraws at the size being dragged to, as it is dragged: the intro text is the
-    // app's own words, and whether those can be read is the whole question (user, 2026-12-07).
-    MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme,
-        shapes = MaterialTheme.shapes,
-        typography = dosedTypography(chosen.coerceIn(TEXT_SIZE_RANGE)),
-    ) {
     DosedScreen(title = "DOSED", onBack = onBack) {
         // The icon first, so the name in the system's dialog ("Allow DOSED bc007 to...") belongs
         // to something already on screen (user, 2026-12-03). It is drawn on its own indigo,
@@ -284,39 +291,14 @@ private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
                 "medication list should be secured, do not use DOSED.",
             style = MaterialTheme.typography.bodyLarge,
         )
+        // The text size is not set here any more. It was a slider at the foot of this screen,
+        // which is one more control to find and work before the app has done anything; pinching
+        // the screen sets it instead, anywhere in the app, the way every other phone app does
+        // it (user, 2026-12-09). MainActivity holds that gesture, so there is nothing here.
         Spacer(Modifier.height(20.dp))
 
-        // The text size, at the foot of the intro rather than on a screen of its own.
-        //
-        // It was its own first screen with a sentence explaining it, and the sentence was of no
-        // use to the one person it was written for: anybody who needs it has to find and work
-        // the slider before they can read a word (user, 2026-12-07). Here the thing being sized
-        // is the paragraph above it, which is the app introducing itself, so the slider is read
-        // by its effect and needs no label beyond its two ends.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Letters(TEXT_SIZE_RANGE.first)
-            Letters(TEXT_SIZE_RANGE.last)
-        }
-        Slider(
-            value = chosen.toFloat(),
-            onValueChange = { chosen = it.toInt() },
-            // Saved on letting go, not on every pixel of the drag: the whole app re-reads it.
-            onValueChangeFinished = { save(chosen) },
-            valueRange = TEXT_SIZE_RANGE.first.toFloat()..TEXT_SIZE_RANGE.last.toFloat(),
-            steps = TEXT_SIZE_RANGE.last - TEXT_SIZE_RANGE.first - 1,
-            modifier = Modifier.fillMaxWidth().height(64.dp),
-        )
-
-        Spacer(Modifier.height(8.dp))
         GrantPermissions(
-            onGranted = {
-                save(chosen)
-                onNext()
-            },
+            onGranted = onNext,
             askLabel = "Get DOSED",
             button = { label, click ->
                 PrimaryButtonContent(onClick = click) {
@@ -338,19 +320,6 @@ private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit) {
             },
         )
     }
-    }
-}
-
-/** One end of the text-size slider, drawn in the size it sets. */
-@Composable
-private fun Letters(sp: Int) {
-    Text(
-        text = "AaBb",
-        fontSize = sp.sp,
-        lineHeight = (sp * 1.15f).sp,
-        fontWeight = FontWeight.W600,
-        color = MaterialTheme.colorScheme.onBackground,
-    )
 }
 
 /**

@@ -35,19 +35,27 @@ import kotlinx.coroutines.launch
 /**
  * Where the app opens.
  *
- * **Until setup has been through once, it opens on the wizard.** A first launch that lands on
- * Today shows a screen with nothing on it, and nothing on that screen says a wizard exists: the
- * previous build hid setup behind a menu row and it was never found (SPEC.md section 14).
+ * **Until setup is complete, it opens on the wizard, every launch** (user, 2026-12-09). A first
+ * launch that lands on Today shows a screen with nothing on it, and nothing on that screen says
+ * a wizard exists: the previous build hid setup behind a menu row and it was never found
+ * (SPEC.md section 14).
+ *
+ * Complete means a dose time that can actually be checked: medicines in it, every one of them
+ * photographed. It used to mean a flag called `setupSeen`, which is set when the wizard is
+ * *left*, at whatever point that was, so backing out of it once was enough to be shown an empty
+ * Today for ever after. On the phone this was being tested on, setup had never been completed a
+ * single time and the app had long since stopped offering it.
  */
 @Composable
 fun DosedNavHost(openDoseEventId: Long? = null, onDoseOpened: () -> Unit = {}) {
     val app = LocalContext.current.applicationContext as DosedApp
     // Null while it is being read: the host waits rather than opening Today and jumping.
     val opening by produceState<Settings?>(initialValue = null) { value = app.settings.current() }
-    val settings = opening ?: return
-    // The text size is asked for on the intro screen, which is the wizard's first step, so
-    // there is nothing to route around here (user, 2026-12-07).
-    val start = if (settings.setupSeen) Destinations.TODAY else Destinations.SETUP
+    val finished by produceState(initialValue = -1) {
+        value = app.database.medicines().finishedDoseTimes()
+    }
+    if (opening == null || finished < 0) return
+    val start = if (finished > 0) Destinations.TODAY else Destinations.SETUP
 
     val navController = rememberNavController()
     val back: () -> Unit = { navController.popBackStack() }

@@ -244,7 +244,7 @@ Three outcomes follow a capture:
 | Outcome | What happens |
 | --- | --- |
 | **Check passes** | The screen says **You Dosed** and the dose closes as Taken. Camera closes. No message to anyone. The photo is discarded. |
-| **Dosage Error!** | The specific problem is shown over the live preview, with the one change that would fix it. Retaking is automatic once the picture actually changes. Alongside it, and from the first failure, sits **I DOSED**. |
+| **Dosage Error!** | The specific problem is shown over the live preview, with the one change that would fix it. Fix what it names and take another photo. Alongside it, and from the first failure, sits **I DOSED**. |
 | **I DOSED** | The screen says **You DOSED** and says it was a manual review. The dose closes as a manual review, and the photograph and what the check said go to the caregiver by themselves. See section 6. |
 
 ### Why it says I DOSED and not "I checked, these are right"
@@ -446,8 +446,8 @@ The failure to design against is a person who cannot get the app to match and gi
   number already in it, through `ACTION_DIAL`, so it needs no permission and they press call
   themselves. It also sits in the menu permanently, not only after a failure.
 - **The override is on screen from the first failure**, never behind a retake quota.
-- **Never loop silently.** Auto capture re-arms only once the picture has actually changed, so a
-  motionless phone cannot fire twice at the same bad frame.
+- **Never loop silently.** Nothing re-photographs by itself: the next photograph is a press, so
+  the same bad frame cannot be checked and failed over and over.
 
 ### Requirements
 
@@ -657,19 +657,59 @@ against.
 
 | | |
 | --- | --- |
-| **Order** | Identity first, by colour and the embedder. Size last, and only on pills already accepted. |
-| **Tolerance** | 8% of the pill's length, or 0.5 mm, whichever is larger. Unvalidated, like every threshold here; a lamotrigine 100 and a 150 differ by about 2 mm, which it separates with room. |
+| **Order** | Shape, then size, then colour (below). Size is no longer a check run after identity is settled; between two pills of one shape it is what settles it. |
+| **Tolerance** | Against a ruler in the frame, 8% of the pill's length or 0.5 mm, whichever is larger. Against the other pills, **15%**: that measurement carries two pills' segmentation error instead of one, and the two are not the same height off the table, so a thick tablet sits nearer the lens and photographs larger than its footprint. Measured rather than guessed: on the dose below the correct reading came to 7.6% and 8.2% across two shots and the nearest wrong one to 32% and 34%. |
 | **A disagreement fails the dose** | The one place the preference for recall is inverted. A false failure costs one tap on I DOSED; a false pass on a 20 mg that should have been a 10 mg is silent, and an overdose is not recoverable. |
 | **No scale at all** | Reported, never treated as a pass: the screen says the sizes were not checked. |
 | **Touching pills** | A blob reported as several regions has one bounding box between them, so none of them is a measurement and all of them are skipped. |
-| **Unmeasured medicine** | A reference taken before there was a ruler in the frame has no size on record, so that medicine is not size checked, and its own screen says so and offers a retake. New ones cannot happen: the camera will not take a reference photograph without the card or coin in it (section 9). |
+| **Unmeasured medicine** | A reference taken before there was a ruler in the frame has no size on record. It no longer counts as a reference at all: the walkthrough asks for that medicine again, and its own screen says so and offers a retake. New ones cannot happen, because a photograph with no ruler found in it is refused at the camera rather than stored (section 9). |
 | **The card is not a pill** | It is in the frame on purpose, so everything that treats a region as a pill filters it out first: `CaptureGate.pills`. The card is pale, solid and usually the largest object there, so "the biggest region" was the card. That region is what a reference is described from and what the dose check counts, so unfiltered it would have enrolled a descriptor of a bank card and counted it as a pill at every dose. |
 | **Nothing on the card is a pill either** | A card is not one flat colour: its printing, its chip and the shine along it are separate pieces, each about the size of a tablet. On the second frame off the phone the chip and a letter of the printing counted as two pills beside the one real one (user, 2026-12-04), which at dose time is two pills nobody took. A piece whose middle falls inside the card's outline belongs to the card. The outline, not the box: a card lying at an angle has the pill beside it inside its box as well. |
 
-The ratio between regions within one frame remains what it was, a tiebreaker that is not part of
-the distance. The size check above is a separate stage with its own verdict.
+#### Shape, then size, then colour
 
-**Distance**, the weights unchanged by any of this, since size is not one of them:
+The order is the user's, and it came from a dose on a kitchen table (user, 2026-12-07). Three
+tablets were photographed one at a time beside a nickel and then together: a big white oval at
+24.4 x 11.9 mm, a white caplet at 22.8 x 10.1 mm, and a small yellow round one at 8.5 mm. Mean
+colour put **both** white tablets nearest the caplet's reference. Size told them apart, and size
+was the one thing not being asked.
+
+What was running until then: with no embedder on the phone, and there is none, `Distance` falls
+to its fallback branch and renormalises what is left, so every match was decided by colour 72%,
+shape 28%, size 0%.
+
+1. **Shape rules candidates out.** A medicine whose reference outline is not this pill's outline
+   is struck from the list and takes no further part. Nothing is scored; a candidate survives or
+   it does not. Shape goes first because it is the one answer a phone gets right in bad light.
+   The gate is an aspect ratio within **0.18**, which is wide on purpose: its failure mode is
+   striking out the right medicine, and that ends as a correct dose reported wrong.
+2. **Size decides between the survivors.** A dose photograph has no ruler in it, so there is no
+   scale until the pills are named, and naming them is the question. Every pairing of a region
+   with a medicine of known size proposes a scale for the whole frame, and the proposal that
+   leaves every region nearest a size it could actually be is the one the frame was taken at.
+   Size settles a region only when its best candidate is **1.4x** clear of the next, because the
+   ratio is the stable quantity: across two shots taken a second apart the correct reading stayed
+   about four times clear while its own error moved by a point and a half.
+3. **Colour breaks the ties size cannot**, and is the whole answer for a medicine whose reference
+   was photographed without a ruler, which is the old path unchanged.
+
+**Both sides of the pill, not just the long one.** The two white tablets differ by 7% along their
+length and 18% across their width, and the check used to throw the width away.
+
+**The outline is the pill's own box, not the upright one around it.** A caplet lying at 45 degrees
+fills an upright box nearly square, which reads as a round tablet, and with shape as a gate that
+would strike out the medicine it actually is. `Descriptor.aspect` is the oriented box's.
+
+**A size that agrees is acceptance in its own right.** Colour does not get to veto a measurement
+that holds; it is the signal that got this pair wrong. The confident-match threshold still gates
+the colour path, where it is the only thing there is.
+
+The ratio between regions within one frame remains what it was, a tiebreaker that is not part of
+the distance.
+
+**Distance** is now the colour stage and nothing else, asked last and only on what shape and size
+left standing. Its weights are unchanged, the embedder's share still reserved for a model that is
+not on the phone:
 
 | Term | Weight |
 | --- | --- |
@@ -879,80 +919,76 @@ dominant-colour background estimation, connected components and a projective war
 lines of Kotlin instead, which kept the APK free of a native library and its ABI splits. Do the
 same unless something genuinely needs more.
 
-### Auto capture
+### The shutter
 
-The camera takes the photo by itself once the pills are in frame, in focus and steady. No shutter
-tap, no confirm step. **Steady for as little time as it can be**: a second is not a realistic
-thing to ask of somebody holding a phone over a pill (user, 2026-12-05), so the hold is two
-frames' worth (0.2 s) and the rest is left to the camera's own shutter. Most of what that second
-was buying is bought elsewhere anyway: a frame reaches the stillness test only once the segmenter
-has found the reference and the pills in it, which a smeared frame does not allow, and the anchor
-test rejects a frame taken mid-swing on its own, with no waiting at all. The screen is held on while the camera is open, because
-the user is handling pills and not touching the phone. Results draw over the live preview.
+**The person takes the photograph. Nothing else does.** A round white ring where every camera app
+puts it, on screen from the first frame, and pressing it calls `takePicture` and nothing else: no
+flag for a frame loop to notice later, nothing read, nothing checked (user, 2026-12-05). The
+screen is held on while the camera is open, because somebody handling pills is not touching the
+phone. Results draw over the live preview.
 
-**Steady means steady enough, for long enough.** This compared each frame with the one before it
-and started the second again whenever a single pair differed, which is a test a hand-held phone
-cannot pass: the picture never stops moving a little, and auto-exposure keeps changing the whole
-frame's brightness while it settles. The screen read "Hold still" for as long as anybody was
-willing to hold it (user, 2026-12-04). So movement is measured against the frame the steady second
-started from rather than against the last one, and one frame over the line is noise: it takes two
-in a row, and the second of them dates the movement from the first, so a real move still restarts
-the clock at the moment it began. A phone being panned still never fires.
+**The gates are advice now, not a trigger.** Every frame still goes light, then contents, and
+what it finds is on screen the whole time: "Scanning for dime", "Dime found", "More light",
+"That looks right. Take the photo." None of it gates the press. Somebody looking at their own
+pills and their own coin has better eyes for the frame than the segmenter does, and a frame they
+chose is the frame that gets taken, blur and all.
 
-**Stillness is asked last, and it is not allowed to silence the rest** (user, 2026-12-05). Each
-frame goes: is there enough light, then what is in the frame, then is it steady. It ran the other
-way round, with steadiness first, and that made the entire report conditional on something a
-hand-held phone close over a dime never quite achieves. The screen said "Hold still", the coin was
-never once looked for, and "Scanning for dime" could not appear at all however long anybody stood
-there.
+**Automatic capture is a v2 question.** The camera used to fire by itself once the pills were in
+frame, in focus and steady, with the shutter appearing only after fifteen seconds of it failing
+to. Across bc013 to bc019 it did not work on a real phone over a real pill, and the time went
+into the automatic path instead of into the app (user, 2026-12-07). `AutoCapture` and its tests
+stay in the tree, wired to nothing, for whoever picks this up:
 
-**And the wait has a ceiling.** Once the frame has the right things in it, stillness is only about
-blur, so it gets a second and a half (`AutoCapture.READY_FIRES_ANYWAY_MILLIS`) and then the
-shutter goes anyway. A slightly soft photograph of the right pills beats a screen that asks for ever.
+- **Steadiness is the part that does not work.** Comparing each frame with the one before it and
+  restarting on any difference is a test a hand-held phone cannot pass: the picture never stops
+  moving a little and auto-exposure keeps changing the whole frame's brightness while it settles.
+  Measuring against the frame the hold started from, needing two frames over the line, a 0.2 s
+  hold, and a second-and-a-half ceiling after which it fires anyway were all tried, in that
+  order, and the screen still said "Hold still" for as long as anybody was willing to hold it
+  (user, 2026-12-04, 2026-12-05, 2026-12-07).
+- **Stillness must never silence the rest.** It ran first, which made the whole report
+  conditional on it: the screen said "Hold still", the coin was never once looked for, and
+  "Scanning for dime" could not appear at all however long anybody stood there.
+- **"Not yet" had two meanings**, not steady and already photographed, and one answer for both,
+  so a blur ceiling re-fired at a scene nobody had touched while the screen was saying the photo
+  retakes itself when the pills change. They are `WAIT` and `SAME_AS_LAST`.
+- **It has to be per step.** One shared instance reads the next medicine, photographed on the
+  same table with the same coin, as the first scene again and refuses to fire.
+- **Nothing about it is a setting.** There was a "Hold still for" number in Settings, 0.2 s to
+  5 s, that no camera ever read.
 
-**The ceiling is for blur and nothing else.** "Not yet" had two meanings, not steady and already
-photographed, and `AutoCapture` gave the same answer for both, so the ceiling could not tell them
-apart: after a failed check it fired again a second and a half later at a scene nobody had
-touched, while the screen was saying "The photo retakes itself when the pills change" (user,
-2026-12-05). They are now `WAIT` and `SAME_AS_LAST`, and the ceiling reaches only the first.
-Waiting out blur has a deadline; waiting for the person to do something does not.
+**The chain says what it is doing, to `logcat`.** `adb logcat -s Dosed` follows a photograph
+from the press to the next medicine: the bind, the press, the file and its size and how long the
+save took, each examining step with its timings, the millimetres per pixel, how many pill regions
+were found and how big, the cut in two, the verdict on whether one face is enough, which
+medicines are still owed photographs and which one is being asked for. A photograph either
+processed or it did not, and the screen afterwards looked the same either way (user, 2026-12-07).
+Nothing is reported anywhere or kept: it is `logcat`, and it ends when the phone is unplugged.
 
-**Both cameras get all of this.** There are two, and only two: the medication-addition camera
-(`ReferenceCamera`, used by the add-medicine screen and the reference walkthrough) and the dose
-camera. Everything in this section is written once and holds for both, because every one of these
-faults was found on one camera and was sitting in the other (user, 2026-12-05). The dose camera
-was the one still missing the stall watchdog and the capture timeout.
+**Both cameras are the same screen in this respect.** There are two, and only two: the
+medication-addition camera (`ReferenceCamera`, used by the add-medicine screen and the reference
+walkthrough) and the dose camera. Everything here is written once and holds for both, because
+every one of these faults was found on one camera and was sitting in the other (user,
+2026-12-05).
 
 **Nothing on this screen may be a dead end.**
-- The shutter arrives after **fifteen seconds** of the automatic path not firing. That is all
-  the fifteen seconds is: a timeout. The camera is supposed to work out for itself that the
-  frame is in focus and has the right things in it, and when it cannot, the person takes the
-  picture (user, 2026-12-05). It was sixty, then thirty, and both were a long time to stand over
-  a pill watching nothing happen.
-- **It is a shutter, and it takes the picture.** A round white ring where every camera app puts
-  it, not a labelled button, because what it does is take a photograph (user, 2026-12-05). It
-  used to raise a flag for the frame loop to notice, which routed the one control that exists
-  for when the automatic path is not working straight back through the automatic path: no
-  frames, no capture, and a button that does nothing at the moment it is needed.
-- **The shutter overrides every gate.** Light, contents, stillness: none of them is consulted
-  when a person presses it. Somebody looking at their own pills and their own coin has better
-  eyes for the frame than the segmenter does, and the gate is a help, never a cage. The one
-  exception is the budget fallback where analysis *is* the capture: there is no photograph to be
-  had without a frame there, so the press waits for the next one.
-- **Nothing is a setting here.** There was a "Hold still for" number in Settings, 0.2 s to 5 s,
-  that no camera ever read. It is gone: this is the camera's judgement to make and the person's
-  to override, not a dial (user, 2026-12-05).
+- The shutter is **never disabled** while a photograph is in flight. A shutter that goes grey at
+  the moment it is wanted is the whole complaint.
+- The press **says something back**: "Got it. Working on it." Measuring is not instant, and a
+  screen that does not react to a press reads as a dead button.
 - A photograph that neither saves nor fails releases the screen after ten seconds with "That
-  photograph did not save. Try again.", rather than leaving the button disabled for ever.
-- **A camera that stops sending frames is said out loud.** Everything automatic on this screen
-  happens in the analyser, so when frames stop the hint freezes on whatever it last said and the
-  screen goes on looking exactly like a camera being patient. Three seconds without an analysed
-  frame now offers the shutter at once and says "The camera stopped sending frames. Take the
-  photo yourself." (user, 2026-12-05).
-- The auto-capture state is **per step**. It remembers the frame it last captured so that a
-  motionless phone cannot fire twice at the same frame, and the next medicine is photographed on
-  the same table with the same coin: one instance shared across the walkthrough would have read
-  the second scene as the first one again and refused to fire.
+  photograph did not save. Try again.", rather than leaving the button disabled for ever. The
+  reference camera looks on disk before it says so: that message was once shown over a
+  photograph that was sitting there fully written, because the capture callback was queued behind
+  the analyser (user, 2026-12-05).
+- The capture callback comes back on the **main thread**, never on the analyser's single thread.
+- The budget fallback, where analysis *is* the capture, is the one place the press waits: there
+  is no photograph to be had without a frame there.
+- **A whole new camera per photograph.** The CameraX binding is built in an `AndroidView`
+  factory, which runs once, while everything round it was keyed per step: from the second
+  photograph of a walkthrough on, the binding wrote to the first step's state and the screen
+  read the new one, where the shutter was null. One photograph per walkthrough, every time,
+  across three builds (user, 2026-12-05). `key(target)` is the fix.
 
 ---
 
@@ -1439,7 +1475,7 @@ in a dose.
   Finding the pill is the app's job (section 5).
 - **The camera is the app's own, not the phone's.** `ACTION_IMAGE_CAPTURE` handed the job to
   whatever camera app was installed, and with it the shutter, the focus and the flash. All three
-  were wrong here: there was a shutter to tap where the design says the photograph takes itself,
+  were wrong here: its shutter did more than take a photograph,
   and the flash fired every time and washed a yellow pill out to white (user, 2026-12-04).
   - **Neither camera ever flashes, and both have a torch.** At close range the LED is a point
     source hard against the subject: it blows the highlights, the phone's own body shadows the
@@ -1459,55 +1495,69 @@ in a dose.
     quarter of the frame, so a pill filling the screen is thrown away as background. About a
     hand's width across the frame, with the pill and the card both in it, puts a 10 mm pill at
     roughly 128 px at 1080p and more on full sensor resolution, which is ample.
-  - **It takes itself**, once the frame is steady, with the quality gate ahead of it so a dark
-    or blurred frame is not what gets kept. The hold is as short as it can be, and there is no
-    shutter to tap until the automatic path has had its fifteen seconds and not fired.
-  - **Steadiness is not enough on its own.** A phone lying on a table is perfectly still, so the
-    walkthrough opened and immediately photographed the carpet (user, 2026-12-04). Nothing is
-    captured until the frame has something in it: `CaptureGate` wants a pill-shaped region and
-    the card, and until both are there the screen says which one is missing. A cheque-deposit app
-    works this way round too. The order was stillness, then quality, then contents, to run the
-    segmenter about once a second rather than per frame; it is now light, then contents, then
-    stillness, because the saving was paid for in silence (see **Stillness is asked last**).
-  - **It gates on the contents, never on a match.** Waiting for the pills to *match* would be a
-    stronger gate and a far worse one: the wrong pill would leave the camera doing nothing and
-    saying nothing, and a silent failure is the one outcome this app exists to prevent. The dose
-    camera gets the same gate, for the same reason, and its verdict still comes after the shutter.
-  - **There is no screen between the shutter and the next instruction.** Processing starts the
-    moment the picture is taken. A card with a tick on it used to sit in between, which is an
-    approval step for a photograph nobody was asked to approve (user, 2026-12-04).
-  - **After a minute of not firing, there is a shutter.** A full width "Take the photo" button,
-    on both cameras, which takes the next frame and asks the gate nothing at all. The gate is a
-    help and never a cage: a pill and a card were on a black background, the shutter never went,
-    and there was nothing on screen to press (user, 2026-12-04). A photograph taken this way is
-    treated like any other, so a frame with no card in it records no size, which the medicine's
-    own screen then says.
-  - **The hint says what it is scanning for and what it has found.** A line each, and each line
-    turns into what was found as soon as it is found (user, 2026-12-05):
+  - **Nothing is examined before the shutter.** No `ImageAnalysis` use case is bound on either
+    camera: preview and capture, and that is all. Every frame used to be segmented, the ruler
+    looked for and the pills counted, to decide whether the frame was worth taking, which is the
+    same work the photograph gets anyway. Thirty times a second it ran the phone hot and
+    allocated about 200 MB a second to answer a question the person answers by looking at their
+    own table (user, 2026-12-07). The live screen says one static line, "Fit the pills and your
+    dime in the frame", and carries the shutter.
+  - **The report comes after the shutter, over the ghosted camera.** The preview stays where it
+    is, dimmed, and the search goes by as a list, each line settling into what became of it:
 
     | | |
     | --- | --- |
-    | **Scanning for quarter** | then **Quarter found** |
-    | **Scanning for medication** | then **Medication found, 1 side** or **Medication found, both sides** |
+    | **Scanning for quarter** | then **Quarter found**, or **I can't recognize your size reference** |
+    | **Scanning for folic acid 1 mg** | then **folic acid 1 mg found, both sides** or **, 1 side** |
+    | **Saving both sides of folic acid 1 mg** | then **Both sides of folic acid 1 mg saved** |
+    | | then **folic acid 1 mg ready**, and the next medicine comes up |
 
-    A screen that only ever lists what is missing leaves somebody holding a phone over a pill
-    with no idea whether anything at all is being seen, or which half of it to fix. It said
-    "Pill on a dark surface", which reads as an instruction when the pill is already on a dark
-    surface, and the surface was never the problem.
-    - **The reference is named from the first frame.** They said what they were using on the
-      screen before this one, so "Scanning for quarter" is a report on the search rather than a
-      demand, and it does not have to hide behind "size reference" until it is sure.
+    This is the one moment that knowledge is worth anything, because the answer to a photograph
+    that cannot be used is to retake it there and then, with the pills still on the table (user,
+    2026-12-07). A spinner followed by a failure, or by nothing at all, is what it replaced: the
+    walkthrough was seen to come back to the medicine it had just photographed with no idea
+    whether the photograph had been read, stored or thrown away.
+    - **The medicine is named in the report**, not called "medication", for the same reason the
+      instruction names it.
     - **Which face is the front is nobody's business.** Two pills down means both sides are on
-      record, whichever way round they went (user, 2026-12-04). So the line counts sides rather
+      record, whichever way round they went (user, 2026-12-04), so the line counts sides rather
       than naming them.
-    - **Both found is the shutter.** The reference and the medication together are what the gate
-      is waiting for; stillness is all that stands between that and the photograph.
-  - **After twenty seconds of not finding the reference, it says so.** "I can't recognize your
-    size reference. Please use another card or coin." A coin's denomination cannot be read off a
-    frame at this size, so the app knows which coin only because it was named on the way in, and
-    when it cannot find that coin "still looking" is not the useful thing to say (user,
-    2026-12-04). The shutter still arrives at fifteen seconds, so neither message is a dead
-    end.
+    - **A failed line ends in one way out, and it is to take it again.** "Take it again"
+      returns to the live camera with the preview never unbound. There is no "use it anyway":
+      a photograph the app could not read is not a reference, and one kept anyway is a medicine
+      that cannot be size checked for as long as it is taken (user, 2026-12-07).
+    - **No ruler in the photograph is a failure, not a note.** It was stored quietly, with the
+      size left null, and the first anybody knew was the medicine's own screen saying the size
+      was not there: on a real phone both faces of a medicine went on record with no size at all
+      and the walkthrough moved on (user, 2026-12-07). Size is the whole of what separates two
+      strengths of one tablet, which are the same colour, the same shape and the same markings,
+      and both of those were in the same person's doses. Insisting costs seconds, once, at
+      setup.
+    - **A stored face with no size does not count as a reference.** Both the walkthrough's queue
+      and the "has this dose been photographed" check ignore it, so rows left by an older build
+      are asked for again instead of failing the size check of every dose from now on.
+    - **The ruler can be changed right there, and the same photograph read again.** Under a
+      missing-ruler failure sit the same buttons as the screen before the camera, asking what is
+      actually in the photo. Picking one re-reads the photograph on disk against it: no retake,
+      because it may be the right photograph of a coin the app was never told about. The choice
+      carries to the next medicine, since whatever is on the table stays on the table. The app
+      was looking for a dime while a nickel was lying there, and the only way out was backing
+      out of the camera (user, 2026-12-07).
+    - **Naming the wrong coin is worse than naming none.** Nothing in a photograph says which
+      coin is in it: that is the problem a ruler exists to solve, so `CoinScale` finds a disc and
+      measures it as whatever coin it was told about. A nickel called a dime is a disc found and
+      a scale 16% out, and every pill measured against it is recorded 16% small, silently. Size,
+      shape and colour are the three things a match is made on, so a wrong size is not a missing
+      check but a wrong one. Hence the question is asked in the person's hand's own terms, twice:
+      on the way to the camera, and again the moment the ruler is not found.
+    - **It is still the contents, never a match.** Whether the pills are the right pills is the
+      check's question, at dose time, and a reference walkthrough that refused a photograph for
+      not matching would be refusing the thing it is there to learn.
+  - **The ruler is named because they named it.** "Scanning for quarter" rather than "scanning
+    for size reference": a coin's denomination cannot be read off a photograph at this size, so
+    the app knows which coin only because it was said on the screen before the camera, and when
+    it cannot find that coin the useful thing to say is that it cannot recognise it and another
+    card or coin will work (user, 2026-12-04).
   - The largest still the camera offers, quality over latency. This one photograph is matched
     against for as long as the medicine lasts and nothing is waiting on it.
 - **A card goes in the frame, as a ruler, and the camera waits for it.** A credit, bank, loyalty
@@ -1799,7 +1849,6 @@ so that the app is correct without anyone opening this screen.
 | Held dose re-alarm | 4 h | 1 to 12 h | How often a dose held by "When I get home" sounds again while still away |
 | Away alert to the caregiver | 8 h | 1 to 24 h | How long a held dose goes untaken before the caregiver is told |
 | Home network check | 15 min | 5 to 60 min | How often the Wi-Fi network is read while a dose waits for home |
-| Auto capture hold | 1 s | 0.2 to 5 s | How long the pills must be steady before the camera fires |
 | Second opinion timeout | 30 s | 5 to 120 s | Not a wait: the local verdict shows at once and this only bounds how long the answer may still arrive |
 | Second opinion | on | on/off | Off means the local verdict is final and no photo ever leaves the phone |
 | Repeated-failure threshold | 3 | 2 to 10 | The same failure this many times and the screen offers a manual clear and the call button |
