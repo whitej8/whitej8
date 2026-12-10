@@ -10,7 +10,7 @@ import kotlin.coroutines.resume
 
 /**
  * Reads a bottle label with on-device text recognition, so a photographed label goes through the
- * same parser as an imported document (SPEC.md section 7).
+ * same parser as an imported document.
  *
  * On device: the recognition model is bundled, nothing is uploaded and no permission is needed for
  * the recognition itself.

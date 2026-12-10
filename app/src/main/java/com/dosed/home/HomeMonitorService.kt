@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
  * It hosts the network callback, because an unhosted callback dies when the process is frozen,
  * and it stops itself the moment nothing is waiting. A foreground service running all day is a
  * different order of battery cost from one running for the half hour someone is out, and that
- * difference is the whole reason the geofence was removed (SPEC.md section 10).
+ * difference is the whole reason the geofence was removed.
  */
 class HomeMonitorService : Service() {
 

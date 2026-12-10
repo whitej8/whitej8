@@ -153,7 +153,7 @@ class OrganizerViewModel(private val app: DosedApp) : ViewModel() {
 /**
  * The pill box check: photograph the filled box and have each compartment checked against its
  * dose. A failed compartment reports which day and what is wrong, and like a dose it can be
- * overridden (SPEC.md section 11).
+ * overridden.
  */
 @Composable
 fun OrganizerScreen(onBack: () -> Unit) {

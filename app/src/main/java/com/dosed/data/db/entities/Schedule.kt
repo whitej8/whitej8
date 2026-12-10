@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
  * A dose time.
  *
  * Every dose time carries equal weight: no first dose, no anchor, no limit on how many a
- * prescription calls for (SPEC.md section 3). The day is a ring of these, each sized by its
+ * prescription calls for. The day is a ring of these, each sized by its
  * neighbours, so nothing here records a dose's window; it is derived from the gap to the next one.
  */
 @Entity(tableName = "dose_slots")
@@ -28,7 +28,7 @@ data class DoseSlotEntity(
  * Which medicines a dose time contains, and how many of each.
  *
  * Different amounts at different times is normal: "1 then 2" lives here, as two rows with
- * different counts, and is never averaged (SPEC.md section 8).
+ * different counts, and is never averaged.
  */
 @Entity(
     tableName = "dose_slot_items",

@@ -35,7 +35,7 @@ import com.dosed.ui.common.dosed
  * compete with them.
  *
  * It is a screen rather than a drawer because a drawer over Today puts the dose behind a scrim,
- * and the dose is the thing the app is for (SPEC.md section 7).
+ * and the dose is the thing the app is for.
  */
 @Composable
 fun MenuScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
@@ -144,7 +144,7 @@ fun MedicationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
  *
  * Those are the two things in the order they happen, and they are the whole screen. Only the
  * medication list of a file is read: a health summary has drug names in its allergies and its lab
- * results too, and reading those would invent medicines nobody was prescribed (SPEC.md section 7).
+ * results too, and reading those would invent medicines nobody was prescribed.
  */
 @Composable
 fun PrescriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {

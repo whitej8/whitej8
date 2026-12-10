@@ -60,7 +60,7 @@ interface OrganizerDao {
 @Dao
 interface CaregiverDao {
 
-    /** The model holds a list; setup asks for one and shows no list (SPEC.md section 6). */
+    /** The model holds a list; setup asks for one and shows no list. */
     @Query("SELECT * FROM caregivers ORDER BY sortOrder, id")
     fun all(): Flow<List<CaregiverEntity>>
 

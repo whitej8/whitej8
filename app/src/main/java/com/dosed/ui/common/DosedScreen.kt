@@ -29,8 +29,7 @@ import androidx.compose.ui.unit.dp
  * Every screen's frame, and the only place the window insets are dealt with.
  *
  * The previous build clipped a screen title under the status bar, and the lesson recorded against
- * it was that insets get applied everywhere rather than discovered one screen at a time (SPEC.md
- * section 7). So there is one frame, it calls [safeDrawingPadding], and a screen that wants the
+ * it was that insets get applied everywhere rather than discovered one screen at a time. So there is one frame, it calls [safeDrawingPadding], and a screen that wants the
  * status bar area has to say so by not using this.
  *
  * [scrollable] is on by default for the same reason: a screen taller than the viewport that

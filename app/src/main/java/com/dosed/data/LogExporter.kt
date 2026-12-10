@@ -111,7 +111,7 @@ class LogExporter(private val app: DosedApp) {
 
     /**
      * Override photos are kept for their retention and then deleted. The row keeps what the
-     * check said, so the log stays complete after the picture has gone (SPEC.md section 12).
+     * check said, so the log stays complete after the picture has gone.
      */
     suspend fun deleteOldOverridePhotos(now: Long = System.currentTimeMillis()) {
         val days = app.settings.current().photoRetentionDays

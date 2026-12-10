@@ -51,7 +51,7 @@ fun dosed(): DosedColors = LocalDosedColors.current
  *
  * They exist so that one decision about contrast, hit size or wording is made once. The previous
  * build drew each screen on its own and ended up with three sizes of the same row and text small
- * enough to be unreadable (SPEC.md section 14).
+ * enough to be unreadable.
  */
 
 /** A group heading. Uppercase, spaced, and never the smallest thing on the screen. */
@@ -106,7 +106,7 @@ enum class BannerKind { Warn, Danger, Info }
  *
  * A banner without its own fix is a dead end, and the lesson from the previous build was that a
  * revoked permission reported without a way to grant it is worse than no report at all: it tells
- * somebody their app is broken and leaves them there (SPEC.md section 9). So the action is part of
+ * somebody their app is broken and leaves them there. So the action is part of
  * the banner rather than something to go and find.
  */
 @Composable

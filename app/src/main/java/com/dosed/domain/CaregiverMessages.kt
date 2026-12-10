@@ -5,7 +5,7 @@ package com.dosed.domain
  *
  * Every one of them says who it is about in its first words, because a caregiver may be looking
  * after more than one person and "9:00 AM dose missed" tells them a dose was missed without
- * telling them whose (SPEC.md section 6). **The name is asked for during setup**, on the step
+ * telling them whose. **The name is asked for during setup**, on the step
  * that takes the caregiver's number, so these go out with a name on them (user, 2026-12-05).
  * "Your person" is a last resort for a caregiver added before that step existed, not the
  * ordinary case.

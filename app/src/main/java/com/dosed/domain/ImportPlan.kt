@@ -4,7 +4,7 @@ package com.dosed.domain
  * Turns what the parser read into dose times and counts, before anything touches the database.
  *
  * This is pure Kotlin on purpose. "1 then 2" lives here, and getting it wrong is a dosing error
- * rather than a rounding one (SPEC.md section 8), so it is tested rather than trusted.
+ * rather than a rounding one, so it is tested rather than trusted.
  */
 object ImportPlan {
 
@@ -68,7 +68,7 @@ object ImportPlan {
      *
      * Every dose time is equal, so this is only a proposal: it anchors on the one time that was
      * actually stated rather than on an hour the app invented, and every one of them is editable
-     * (SPEC.md sections 3 and 8).
+     *.
      */
     fun spread(count: Int, firstMinuteOfDay: Int): List<Int> =
         EvenSplit.evenlyFrom(firstMinuteOfDay, count)

@@ -78,7 +78,7 @@ class HomeViewModel(private val app: DosedApp) : ViewModel() {
  * **It asks nothing about where you are, and it cannot.** There is no location permission behind
  * this screen, so there is no list of network names either: Android treats a network's name as
  * location data. What the app can read, and does, is how the connection describes itself, and
- * that is enough to know this is the same network as last time (SPEC.md section 10).
+ * that is enough to know this is the same network as last time.
  *
  * So the question is not "which network is home" but "are you at home now", asked once, while
  * standing in the house.

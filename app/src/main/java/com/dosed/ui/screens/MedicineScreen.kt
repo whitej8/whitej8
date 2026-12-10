@@ -205,7 +205,7 @@ class MedicineViewModel(private val app: DosedApp, private val medicineId: Long)
 
 /**
  * One medicine, as something to read first: the name, the strength on its own line, which doses
- * it is in, and the prescription it came from (SPEC.md section 7). What can be changed is here
+ * it is in, and the prescription it came from. What can be changed is here
  * too, because this is the only place that knows enough to change it safely.
  */
 @Composable

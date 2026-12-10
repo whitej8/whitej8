@@ -15,7 +15,7 @@ data class Medicine(
     val name: String,
     val strength: String,
     val form: MedicationForm = MedicationForm.UNKNOWN,
-    /** Whether the check expects to see it in the photo. SPEC.md sections 5 and 8. */
+    /** Whether the check expects to see it in the photo. */
     val requiresImage: Boolean = true,
     /**
      * The day this prescription stops being valid, and **only when the export stated one**: a
@@ -23,7 +23,7 @@ data class Medicine(
      *
      * Neither supply arithmetic nor a refill-by date may fill this in. A chronic medicine
      * dispensed thirty days at a time and quietly renewed looks identical to a finished course,
-     * so a computed date would switch off a live reminder (SPEC.md section 8). Null means the app
+     * so a computed date would switch off a live reminder. Null means the app
      * has no opinion, which is the ordinary case and never ends anything.
      */
     val endsOn: LocalDate? = null,

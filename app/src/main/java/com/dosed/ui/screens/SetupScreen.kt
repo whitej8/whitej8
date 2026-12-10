@@ -61,7 +61,7 @@ import com.dosed.ui.common.appViewModelFactory
  * dose time and still reopened at the permissions screen, leaving the way back to where they
  * were as tapping forward through screens already filled in (user, 2026-12-07). It is cleared
  * when setup is finished, so coming back to it later starts at the beginning
- * (SPEC.md section 14).
+ *.
  *
  * **No step exists only to be acknowledged.** There is no welcome screen and no "setup complete"
  * screen: a step earns its place by asking for something or showing something that has to be
@@ -152,7 +152,7 @@ private enum class Step {
  *
  * It used to send the person to Settings to type it in, which is exactly the round trip the
  * wizard exists to avoid: they landed on a screen of twenty other numbers with no way back into
- * the flow (SPEC.md section 14).
+ * the flow.
  *
  * **Two cards, because two people.** The name on the messages and the caregiver's own name are
  * both "a name" in a flat column of fields, and the step read as though it were asking twice

@@ -10,8 +10,7 @@ import java.time.ZoneId
 
 /**
  * **Keep this test and extend it; never delete it to make room.** It is what stops a future
- * column quietly adding a location or a retake count to something a doctor sees (SPEC.md
- * section 12).
+ * column quietly adding a location or a retake count to something a doctor sees.
  */
 class LogCsvTest {
 

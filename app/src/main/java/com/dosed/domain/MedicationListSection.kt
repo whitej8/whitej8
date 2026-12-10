@@ -3,7 +3,7 @@ package com.dosed.domain
 /**
  * Finds the medication list inside a clinical export, so that nothing outside it is parsed.
  *
- * This exists because of the rule in SPEC.md section 7: a clinical export also carries allergies,
+ * This exists because a clinical export also carries allergies,
  * lab panels, visit notes and discharge instructions, and a parser that sweeps a whole document
  * for a name next to a strength will invent medicines out of all of them. An allergy line reads
  * "PENICILLIN 500 MG - rash", a lab panel has units beside every number, and discharge

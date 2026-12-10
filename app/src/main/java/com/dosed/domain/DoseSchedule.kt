@@ -9,7 +9,7 @@ import java.time.ZoneId
  *
  * The day is a ring of dose times and this turns that ring into actual moments: the instant a
  * dose is due, the instant it can first be cleared from, and the instant it closes as Missed
- * (SPEC.md section 3). Pure Kotlin, so the arithmetic that decides whether an alarm fires is
+ *. Pure Kotlin, so the arithmetic that decides whether an alarm fires is
  * testable without a phone.
  */
 object DoseSchedule {
@@ -145,7 +145,7 @@ object DoseSchedule {
     /**
      * Ten minutes is a floor, not a preference: `setExactAndAllowWhileIdle` is throttled in Doze
      * to roughly one firing per app every nine minutes, so a shorter repeat is a number the app
-     * cannot honour (SPEC.md section 3).
+     * cannot honour.
      */
     const val MINIMUM_REPEAT_MINUTES = 10
 }

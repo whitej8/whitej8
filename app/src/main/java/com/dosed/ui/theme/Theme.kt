@@ -34,7 +34,7 @@ import androidx.core.view.WindowCompat
  * Nothing here is dynamic colour. A wallpaper-derived palette would pull the app away from the
  * icon and the splash for no gain, and it would take the contrast out of the app's own hands,
  * which it cannot afford: somebody reading this screen may not see small or low-contrast text at
- * all (SPEC.md section 14).
+ * all.
  */
 private val Indigo = Color(0xFF343B8C)
 private val IndigoDeep = Color(0xFF262B74)

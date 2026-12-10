@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * "1 then 2" has to survive the trip from the directions to the schedule. SPEC.md section 8.
+ * "1 then 2" has to survive the trip from the directions to the schedule.
  */
 class ImportPlanTest {
 

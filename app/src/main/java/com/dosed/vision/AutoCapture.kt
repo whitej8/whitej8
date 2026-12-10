@@ -11,8 +11,7 @@ import kotlin.math.abs
  * a real phone over a real pill: the hold went from a second to 0.2 s, the comparison moved off
  * the previous frame, a ceiling was added that fired anyway, and the screen still said "Hold
  * still". The shutter is the only thing that captures now. This file and its tests are kept,
- * untouched, for whoever comes back to it; the dead ends are written down in SPEC.md under
- * "The shutter" so they are not walked a second time.
+ * untouched, for whoever comes back to it, so the dead ends are not walked a second time.
  *
  * **Steady for as little time as it can be.** A second is not a realistic thing to ask of
  * somebody holding a phone over a pill (user, 2026-12-05), and most of what that second was

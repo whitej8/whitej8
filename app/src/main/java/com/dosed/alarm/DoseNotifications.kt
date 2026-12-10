@@ -22,7 +22,7 @@ import com.dosed.R
  *
  * It is ongoing and has no dismiss action. On Android 14 and above a user can swipe an ongoing
  * notification away, so its delete intent re-posts it at once: the alarm stops when the dose is
- * dealt with, and not before (SPEC.md section 3).
+ * dealt with, and not before.
  *
  * Do Not Disturb is overridden and it plays at alarm volume. A silent dose alarm is the failure
  * the app exists to prevent, so silent is deliberately not an option.
@@ -56,7 +56,7 @@ class DoseNotifications(private val context: Context) {
 
     /**
      * [awayFromHome] decides whether Take at home is offered at all: never offer a hold that
-     * cannot be released (SPEC.md section 10).
+     * cannot be released.
      */
     fun postDose(
         eventId: Long,

@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** The pill box: a grid, configurable, 7 by 1 by default (SPEC.md sections 11 and 13). */
+/** The pill box: a grid, configurable, 7 by 1 by default. */
 @Entity(tableName = "organizer")
 data class OrganizerEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -18,7 +18,7 @@ data class OrganizerEntity(
  * One compartment, and which dose time it holds.
  *
  * Filling it consumes nothing: it moves pills from the bottle to the box, which is exactly what
- * makes a reorder visible at that moment (SPEC.md sections 11 and 12).
+ * makes a reorder visible at that moment.
  */
 @Entity(
     tableName = "organizer_compartments",

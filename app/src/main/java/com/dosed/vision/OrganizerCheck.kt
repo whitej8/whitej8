@@ -8,8 +8,7 @@ import kotlin.math.roundToInt
  * Reading a filled pill box.
  *
  * A second occasion to catch something being done wrong, at the point where pills leave the
- * bottle, which is where a mistake gets made once and then repeated for a week (SPEC.md
- * section 11).
+ * bottle, which is where a mistake gets made once and then repeated for a week.
  *
  * Find the box as the one large non-background region, take its corners as the extremes of x+y
  * and x-y, flatten it, cut it into the grid and check each compartment against its dose.

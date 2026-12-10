@@ -17,7 +17,7 @@ import kotlin.math.hypot
  *
  * These are synthetic: discs of known colour on a known background. They pin the rules, which is
  * what they can do. **They do not say the thresholds are right**: that needs the photo corpus,
- * and until there is one every number in `Distance` is a starting point (SPEC.md section 5).
+ * and until there is one every number in `Distance` is a starting point.
  */
 class DoseCheckTest {
 

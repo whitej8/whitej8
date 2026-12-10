@@ -57,7 +57,7 @@ interface ScheduleDao {
     @Query("UPDATE dose_slot_items SET count = :count WHERE id = :itemId")
     suspend fun setCount(itemId: Long, count: Int)
 
-    /** Drag a medicine from one dose time to another (SPEC.md section 8). */
+    /** Drag a medicine from one dose time to another. */
     @Query("UPDATE dose_slot_items SET slotId = :toSlotId WHERE id = :itemId")
     suspend fun moveItem(itemId: Long, toSlotId: Long)
 

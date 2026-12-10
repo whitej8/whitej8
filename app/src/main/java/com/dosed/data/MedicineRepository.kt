@@ -27,7 +27,7 @@ class MedicineRepository(private val database: DosedDatabase) {
     /**
      * Writes an import. Everything found is imported, because a name and a strength out of
      * context are not something anyone can usefully judge; corrections happen on the dose times
-     * screen it opens on (SPEC.md section 7).
+     * screen it opens on.
      *
      * **A medicine already here is left alone.** With no review step in front of this, importing
      * the same export twice would otherwise put every medicine in twice, and two of one medicine
@@ -54,7 +54,7 @@ class MedicineRepository(private val database: DosedDatabase) {
 
     /**
      * One typed in by hand: a medicine, a supplement, or anything else taken in the same handful.
-     * Leaving supplements out would make the pill count wrong at every dose (SPEC.md section 7).
+     * Leaving supplements out would make the pill count wrong at every dose.
      */
     suspend fun add(name: String, strength: String): Long = database.medicines().insert(
         MedicationEntity(
@@ -130,21 +130,21 @@ class MedicineRepository(private val database: DosedDatabase) {
 /**
  * The prescription detail is kept verbatim, including the line it was read from, because the
  * import is a copy of the prescription and there is nothing more authoritative to check a row
- * against (SPEC.md section 7).
+ * against.
  */
 private fun PrescriptionParser.ParsedMedicine.toEntity() = MedicationEntity(
     name = name,
     strength = strength,
     form = form,
     // The dosage form is a hint for the default and nothing more: which medicines are checked is
-    // the user's decision, per medicine (SPEC.md section 5).
+    // the user's decision, per medicine.
     requiresImage = form.defaultRequiresImage,
     prescriber = prescriber,
     directions = instructions,
     writtenDateEpochDay = prescribedOn?.toEpochDay(),
     daySupply = daySupply,
     refills = refills,
-    // Only a stated expiry may ever stop a reminder (SPEC.md section 8), which is exactly what
+    // Only a stated expiry may ever stop a reminder, which is exactly what
     // endsOn() is and is not.
     validUntilEpochDay = endsOn()?.toEpochDay(),
     // The directions stating a course is the only thing that ends a medicine short of an

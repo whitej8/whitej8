@@ -37,7 +37,7 @@ class ImportViewModel(private val app: DosedApp) : ViewModel() {
         /**
          * The document had no medication list in it. Parsing the rest of a clinical export would
          * invent medicines out of allergies and lab panels, so this says so and offers the
-         * bottle instead (SPEC.md section 7).
+         * bottle instead.
          */
         data object NoMedicationList : State
 

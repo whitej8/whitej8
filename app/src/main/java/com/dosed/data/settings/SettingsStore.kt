@@ -22,7 +22,7 @@ private val Context.preferences: DataStore<Preferences> by preferencesDataStore(
  *
  * They live in one place and out of the daily path, so the no-choices principle holds where it
  * matters. The defaults are chosen so that the app is correct without anyone opening the settings
- * screen (SPEC.md section 13).
+ * screen.
  *
  * Two things deliberately are not here. The match, plausible-match and lookalike thresholds stay
  * constants in pure Kotlin: a slider that quietly loosens the check is a way to break it with no
@@ -33,7 +33,7 @@ data class Settings(
     val alertDelayMinutes: Int = 10,
     /**
      * How long either side of a dose time it can be taken, in hours. One number for every dose,
-     * which is a thing a person can hold in their head (SPEC.md section 3).
+     * which is a thing a person can hold in their head.
      */
     val doseWindowHours: Int = 4,
     /** After rejoining the home network. */
@@ -60,7 +60,7 @@ data class Settings(
      * It is stored rather than worked out from the schedule, because a switch that reads itself
      * back off the thing it just changed cannot be switched off. When the schedule contradicts
      * it, the schedule wins and this is turned off: an import that found three dose times has
-     * found three dose times (SPEC.md section 8).
+     * found three dose times.
      */
     val autoSplitDay: Boolean = true,
     /**
@@ -68,7 +68,7 @@ data class Settings(
      *
      * It decides where the app opens, because a first launch that lands on an empty Today
      * leaves somebody looking at a screen with nothing on it and no way of knowing that a
-     * wizard exists at all (SPEC.md section 14). Set when the wizard is finished or left,
+     * wizard exists at all. Set when the wizard is finished or left,
      * never by the app deciding on its own that enough has been entered.
      */
     val setupSeen: Boolean = false,
@@ -97,7 +97,7 @@ data class Settings(
     val organizerColumns: Int = 1,
     /**
      * The person's own name, which leads every caregiver message and is the MMS subject, because
-     * a caregiver may be looking after more than one person (SPEC.md section 6).
+     * a caregiver may be looking after more than one person.
      */
     val nameOnMessages: String = "",
 ) {

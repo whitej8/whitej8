@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  *
  * `pill_detector.tflite` is deliberately not built: finding pills is the part colour and contour
  * segmentation covers, and training a detector is out of scope. What cannot be done this way is
- * telling two white tablets apart, which is the embedder's job, not this one (SPEC.md section 5).
+ * telling two white tablets apart, which is the embedder's job, not this one.
  *
  * Every number here is carried from the previous build and is a starting point, not a finding.
  */

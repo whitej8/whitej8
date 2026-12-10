@@ -21,7 +21,7 @@ import java.io.File
  *
  * It is walked, one medicine at a time, with a confirmation step and an advance to the next: not
  * a list to keep revisiting. There are no counts anywhere in it, never "1 of 10", because that
- * implies a target out of a number that means nothing (SPEC.md section 9).
+ * implies a target out of a number that means nothing.
  *
  * It is also where a medicine stops being checked. Nothing is sorted into groups by hand: saying
  * "this is not something to photograph" here is what moves an inhaler out of what the camera

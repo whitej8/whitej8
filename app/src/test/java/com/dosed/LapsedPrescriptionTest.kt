@@ -173,7 +173,7 @@ class LapsedPrescriptionTest {
     fun `supply arithmetic alone never ends a course`() {
         // Thirty days, written two months ago, no refill line: a chronic medicine renewed without
         // the export saying so looks exactly like this. Ending it here would switch off a live
-        // reminder, so nothing is ended. SPEC.md section 8.
+        // reminder, so nothing is ended.
         val parsed = PrescriptionParser.parse(
             """
             lamoTRIgine 100 mg

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The warning names the risk, not the arithmetic, and then allows the time. SPEC.md section 8.
+ * The warning names the risk, not the arithmetic, and then allows the time.
  */
 class ScheduleWarningTest {
 

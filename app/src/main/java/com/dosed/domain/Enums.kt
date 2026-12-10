@@ -1,12 +1,11 @@
 package com.dosed.domain
 
 /**
- * The vocabulary the rest of the app agrees on. Pure Kotlin with no Android imports, because
- * SPEC.md section 19 keeps the logic that has to be right in the one layer that can be verified
- * without a phone.
+ * The vocabulary the rest of the app agrees on. Pure Kotlin with no Android imports, so the
+ * logic that has to be right stays in the one layer that can be verified without a phone.
  */
 
-/** How a dose ended. SPEC.md sections 3, 4 and 12. */
+/** How a dose ended. */
 enum class DoseStatus {
     /** Live: opened by its alarm or its early window, not yet dealt with. */
     OPEN,
@@ -47,7 +46,7 @@ enum class DoseStatus {
 /**
  * The dosage form. It is a **hint** for whether the check expects an image of this medicine and
  * for the wording of its reference-photo step, and nothing more: which medicines are checked is
- * the user's decision, per medicine (SPEC.md section 5).
+ * the user's decision, per medicine.
  */
 enum class MedicationForm {
     TABLET,
@@ -78,12 +77,12 @@ enum class MedicationForm {
             TABLET, HALF_TABLET, CAPSULE, LIQUID, DROPS, UNKNOWN -> true
         }
 
-    /** Half a tablet consumes half a unit of stock at a dose. SPEC.md section 12. */
+    /** Half a tablet consumes half a unit of stock at a dose. */
     val unitsPerDose: Double get() = if (this == HALF_TABLET) 0.5 else 1.0
 
     /**
      * What to say at the reference-photo step, which changes by form because not every medicine
-     * is a pill (SPEC.md section 9). [second] is the other face: pills get turned over, and a
+     * is a pill. [second] is the other face: pills get turned over, and a
      * bottle or an inhaler gets its other side, because every medicine is enrolled from two sides.
      */
     fun referenceWording(
@@ -146,7 +145,7 @@ enum class MedicationForm {
 /** Reference photos are taken of both sides, which is what makes a face-down pill matchable. */
 enum class ReferenceFace { FRONT, BACK }
 
-/** What a caregiver message is about. SPEC.md section 6 lists these and only these. */
+/** What a caregiver message is about. These and only these. */
 enum class CaregiverMessageKind {
     CLEARED_WITHOUT_PASSING_CHECK,
     CLEARED_NO_PHOTO_CAMERA_UNAVAILABLE,
@@ -158,5 +157,5 @@ enum class CaregiverMessageKind {
     REQUESTED_ASSISTANCE,
 }
 
-/** Where an outbound message has got to. SPEC.md section 6, the outbox. */
+/** Where an outbound message has got to, in the caregiver outbox. */
 enum class OutboundState { PENDING, SENT, FAILED }

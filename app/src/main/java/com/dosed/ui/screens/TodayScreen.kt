@@ -180,7 +180,7 @@ class TodayViewModel(private val app: DosedApp) : ViewModel() {
  * There are only three answers, and they all occupy the same place on the screen at the same
  * size: a dose that can be taken, a dose that cannot be taken yet, and no dose times at all. The
  * previous build offered the button in all three cases, so a tap during the gap between doses did
- * nothing at all (SPEC.md section 2).
+ * nothing at all.
  */
 private sealed interface Hero {
     data class Live(

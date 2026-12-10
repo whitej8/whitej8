@@ -15,8 +15,7 @@ import com.dosed.domain.HomeFingerprint
  * **There is no geofence and there is no location permission.** A geofence monitors continuously
  * to report a boundary crossing at any instant, to answer a question that matters for about half
  * an hour a day. And the network's *name* is location data as far as Android is concerned, which
- * would cost fine location plus background location, for a medication reminder (SPEC.md section
- * 10).
+ * would cost fine location plus background location, for a medication reminder.
  *
  * So the network is identified by what the connection already exposes to any app: the gateway,
  * the DHCP server, the DNS servers and the search domain. See [HomeFingerprint] for the trade
@@ -138,7 +137,7 @@ class HomeState(private val app: DosedApp) {
 
     /**
      * Arrival is treated exactly like an active alarm: there is no "I'm home" confirmation to
-     * tap, and the alarm resumes a configurable offset after rejoining (SPEC.md section 10).
+     * tap, and the alarm resumes a configurable offset after rejoining.
      */
     suspend fun arrivedHome() {
         val log = app.database.doseLog()

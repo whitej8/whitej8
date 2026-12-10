@@ -11,8 +11,7 @@ import com.dosed.domain.OutboundState
  * The caregiver. A name and a phone number.
  *
  * The name is not decoration: it is what the Call button on a failed check is labelled with, so
- * someone stuck at the camera reads a person's name rather than the word "caregiver" (SPEC.md
- * section 6).
+ * someone stuck at the camera reads a person's name rather than the word "caregiver".
  *
  * This is a table rather than three preferences because the model carries a **list**: setup asks
  * for one and shows no list, and a second caregiver later should not be a schema migration.
@@ -34,7 +33,7 @@ data class CaregiverEntity(
     val email: String? = null,
     /** Dose problems always go out. Kept explicit so a second caregiver can differ. */
     val doseProblems: Boolean = true,
-    /** Reorder warnings, on by default (SPEC.md section 6, and open item 4). */
+    /** Reorder warnings, on by default (and open item 4). */
     val reorderWarnings: Boolean = true,
     val sortOrder: Int = 0,
 )
@@ -44,8 +43,7 @@ data class CaregiverEntity(
  *
  * An alert that silently failed to send is the worst failure this app can have, because silence
  * is indistinguishable from a dose taken on time. So a send is a row that retries with
- * exponential backoff, and if it cannot be sent at all the app says so on Today (SPEC.md
- * section 6).
+ * exponential backoff, and if it cannot be sent at all the app says so on Today.
  */
 @Entity(
     tableName = "outbound_messages",

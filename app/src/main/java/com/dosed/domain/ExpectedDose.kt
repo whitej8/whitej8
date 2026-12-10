@@ -46,7 +46,7 @@ data class ExpectedDose(
     /**
      * The group the check runs against. Only this group forms the expectation: a medicine in the
      * other one can never make a check fail, and its absence from the photo is not an unfilled
-     * expectation (SPEC.md section 5).
+     * expectation.
      */
     val checked: List<ExpectedLine> get() = lines.filter { it.requiresImage }
 
@@ -61,7 +61,7 @@ data class ExpectedDose(
 
     /**
      * Nothing to capture, so the dose clears with a plain Taken and sends nothing. That is a
-     * configuration the user chose per medicine, not a judgement the app made (SPEC.md section 4).
+     * configuration the user chose per medicine, not a judgement the app made.
      */
     val nothingToPhotograph: Boolean get() = checked.isEmpty()
 

@@ -27,7 +27,7 @@ interface DoseLogDao {
     @Query("SELECT * FROM dose_events WHERE slotId = :slotId AND scheduledUtcMillis = :scheduled")
     suspend fun eventFor(slotId: Long, scheduled: Long): DoseEventEntity?
 
-    /** The day log History reads. Read only (SPEC.md section 12). */
+    /** The day log History reads. Read only. */
     @Query(
         """
         SELECT * FROM dose_events
@@ -96,7 +96,7 @@ interface DoseLogDao {
 
     /**
      * The one tap in History that records a missed dose as taken late. A log correction, not a
-     * reopening: nothing is sent, because the missed message already went (SPEC.md section 3).
+     * reopening: nothing is sent, because the missed message already went.
      */
     @Query(
         """

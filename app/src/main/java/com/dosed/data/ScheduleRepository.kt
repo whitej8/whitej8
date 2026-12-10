@@ -19,7 +19,7 @@ data class ScheduledItem(
 
 /**
  * A dose time and its contents, in the two groups. Only the first group forms the expectation the
- * check runs against (SPEC.md section 5).
+ * check runs against.
  */
 data class ScheduledSlot(
     val id: Long,
@@ -32,7 +32,7 @@ data class ScheduledSlot(
      * Everything in the dose time, in one list. The split into the two groups is still what the
      * check runs against, but it is not something the user sorts by hand: it follows from whether
      * a medicine has reference photos, which the walkthrough asks for where it makes sense
-     * (SPEC.md sections 5 and 9).
+     *.
      */
     val items: List<ScheduledItem> get() = (needsImage + noImage).sortedBy { it.name }
 
@@ -58,7 +58,7 @@ data class ScheduleView(
  * Moving a medicine between dose times and moving it between the two groups are the same gesture
  * on the screen and two different writes here: the first changes which dose time holds it, the
  * second changes the medicine itself, because a physical form does not change by time of day
- * (SPEC.md section 8).
+ *.
  */
 class ScheduleRepository(private val database: DosedDatabase) {
 

@@ -23,7 +23,7 @@ import java.time.ZoneId
  *
  * **The alarm always stops.** At the missed cutoff a dose closes as Missed and the caregiver is
  * told, whatever else has failed. A dose that can no longer be cleared cannot sound all night,
- * and that holds no matter what else is broken (SPEC.md section 2).
+ * and that holds no matter what else is broken.
  *
  * One alarm is scheduled at a time, for the next thing that has to happen, and everything is
  * recomputed when it fires. Nothing can drift out of step with a schedule that changed while the
@@ -77,7 +77,7 @@ class DoseCoordinator(private val app: DosedApp) {
     /**
      * The cutoff closes a dose, and nothing else does. A capture already in flight is allowed to
      * finish, which is seconds; the dose screen merely being open is not a hold, because an
-     * unbounded one would be this invariant with a hole in it (SPEC.md section 2).
+     * unbounded one would be this invariant with a hole in it.
      */
     private suspend fun closePastDoses(now: Instant, settings: Settings, ready: Set<Long>) {
         val log = app.database.doseLog()

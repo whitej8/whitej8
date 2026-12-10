@@ -18,7 +18,7 @@ package com.dosed.domain
 object DoseWindows {
 
     data class Settings(
-        /** Either side of the dose time. SPEC.md section 13. */
+        /** Either side of the dose time. */
         val windowMinutes: Int = 4 * 60,
     )
 

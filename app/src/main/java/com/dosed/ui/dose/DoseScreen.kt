@@ -79,7 +79,7 @@ import kotlinx.coroutines.delay
  * The camera runs first for any dose that has something to photograph. There is no button that
  * clears such a dose without a capture having been taken, and the exceptions are all here: a dose
  * whose contents cannot be photographed at all, a camera that cannot start, and a photograph that
- * failed with the camera already open (SPEC.md sections 3 and 4).
+ * failed with the camera already open.
  */
 private val Black = Color(0xFF000000)
 private val OnBlack = Color(0xFFFFFFFF)
@@ -405,7 +405,7 @@ private fun Camera(
                     } else {
                         // Budget hardware refuses preview and still capture together. Analysis
                         // then does the capturing, and the screen says so rather than falling
-                        // back silently (SPEC.md section 5).
+                        // back silently.
                         captureBound = false
                         model.analysingPreviewDirectly()
                         val analysis = ImageAnalysis.Builder()
@@ -914,7 +914,7 @@ private fun NoCamera(
  * A dose with nothing to photograph: a list to read, and no camera.
  *
  * The friction is gone, which is the consequence of a choice made per medicine and reversible
- * with one drag (SPEC.md section 4). Nothing is sent.
+ * with one drag. Nothing is sent.
  */
 @Composable
 private fun NothingToPhotograph(

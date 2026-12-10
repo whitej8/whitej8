@@ -13,7 +13,7 @@ import java.time.ZoneId
 
 /**
  * Turning the ring of dose times into actual moments: when a dose opens, when it is due, and when
- * it closes as Missed. SPEC.md section 3.
+ * it closes as Missed.
  */
 class DoseScheduleTest {
 

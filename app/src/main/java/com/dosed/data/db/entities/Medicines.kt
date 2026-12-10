@@ -11,7 +11,7 @@ import com.dosed.domain.ReferenceFace
  * A medicine, and the prescription it came from kept verbatim.
  *
  * The import is a copy of the prescription and there is usually no bottle in the room, so the
- * imported line is what a row is checked against (SPEC.md section 7). It is never edited.
+ * imported line is what a row is checked against. It is never edited.
  */
 @Entity(tableName = "medications")
 data class MedicationEntity(
@@ -24,7 +24,7 @@ data class MedicationEntity(
     /**
      * Whether the check expects to see this medicine in the photo. Defaults to true, including
      * for an unknown form: asking for the photo is the safer error, and it is one drag to change
-     * (SPEC.md sections 5 and 8). Only this group forms the expectation the check runs against.
+     *. Only this group forms the expectation the check runs against.
      */
     val requiresImage: Boolean = true,
     /**
@@ -37,7 +37,7 @@ data class MedicationEntity(
      */
     val needsBackFace: Boolean = false,
 
-    // The prescription detail, kept rather than parsed and discarded (SPEC.md section 7).
+    // The prescription detail, kept rather than parsed and discarded.
     val prescriber: String? = null,
     val directions: String? = null,
     val writtenDateEpochDay: Long? = null,
@@ -45,7 +45,7 @@ data class MedicationEntity(
     val refills: Int? = null,
     /**
      * Only a stated expiry may stop a reminder: not supply arithmetic, and not a refill-by date
-     * (SPEC.md section 8).
+     *.
      */
     val validUntilEpochDay: Long? = null,
     /**
@@ -64,7 +64,7 @@ data class MedicationEntity(
     val sourceLine: String? = null,
 
     // Stock, in units. Two numbers because a bottle and a pill box are different places, and a
-    // reorder is judged against bottle stock, which is total less box (SPEC.md section 12).
+    // reorder is judged against bottle stock, which is total less box.
     val totalOnHand: Int? = null,
     val inOrganizer: Int = 0,
     /** Overrides the global reorder threshold, because pack sizes differ. */
@@ -126,7 +126,7 @@ data class MedReferenceEntity(
 /**
  * Two medicines whose references are closer to each other than the lookalike threshold. They are
  * checked by combined count, and the warning is stated once on the medicine, never at dose time
- * (SPEC.md section 5).
+ *.
  */
 @Entity(
     tableName = "lookalike_pairs",

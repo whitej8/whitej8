@@ -22,7 +22,7 @@ import kotlin.math.hypot
  * so a penny is what is looked for, and only then (user, 2026-12-05).
  *
  * Where it is not sure, it reports nothing, and the screen says the sizes were not checked. A
- * missed measurement costs a check; a wrong one passes a wrong pill (SPEC.md section 5).
+ * missed measurement costs a check; a wrong one passes a wrong pill.
  */
 object CoinScale {
 

@@ -79,7 +79,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
                     ACTION_AT_HOME -> {
                         // Held, not silenced: it sounds again every held-dose re-alarm while
-                        // still away, and the cutoff still closes it (SPEC.md section 10).
+                        // still away, and the cutoff still closes it.
                         val realarm = app.settings.current().heldRealarmHours
                         log.putAlarmState(
                             state.copy(

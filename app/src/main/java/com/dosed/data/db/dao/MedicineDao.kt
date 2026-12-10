@@ -42,7 +42,7 @@ interface MedicineDao {
     @Delete
     suspend fun delete(medication: MedicationEntity)
 
-    /** The one drag that moves a medicine between the two contents groups (SPEC.md section 8). */
+    /** The one drag that moves a medicine between the two contents groups. */
     @Query("UPDATE medications SET requiresImage = :requiresImage WHERE id = :id")
     suspend fun setRequiresImage(id: Long, requiresImage: Boolean)
 
@@ -63,7 +63,7 @@ interface MedicineDao {
 
     /**
      * Retaking replaces. A refill that looks different makes the old photo wrong rather than
-     * extra, so one face of one medicine is one row (SPEC.md section 9).
+     * extra, so one face of one medicine is one row.
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putReference(reference: MedReferenceEntity): Long

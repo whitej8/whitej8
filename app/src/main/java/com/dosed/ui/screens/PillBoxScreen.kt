@@ -95,7 +95,7 @@ class PillBoxViewModel(private val app: DosedApp) : ViewModel() {
     /**
      * Filling the box moves pills from the bottle into the box and consumes nothing. That is what
      * makes a reorder visible while a full box still stands between somebody and running out
-     * (SPEC.md section 11).
+     *.
      */
     fun refill() {
         viewModelScope.launch { app.stock.refillWeek() }

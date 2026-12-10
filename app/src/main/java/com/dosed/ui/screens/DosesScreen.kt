@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
  *
  * A medicine moves between dose times, and between the two contents groups, by the same gesture:
  * press and hold it, then drag. Dragging it out of every dose time leaves it unscheduled, which
- * is what as-needed looks like (SPEC.md section 8).
+ * is what as-needed looks like.
  */
 @Composable
 fun DosesScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {
@@ -461,7 +461,7 @@ private fun DraggableRow(
 /**
  * Setting a dose time, with what it would do to its neighbours worked out as the time is picked
  * rather than after it is applied. The warning never blocks: it says the consequence and the
- * button then reads "Use 9:40 AM" (SPEC.md section 8).
+ * button then reads "Use 9:40 AM".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -536,7 +536,7 @@ private fun TimeDialog(
  *
  * Supplements and over the counter items are in the same handful as the prescriptions, so leaving
  * them out would make the pill count wrong at every dose. That is why this says "medicine or
- * supplement": neither "medicine" nor "medication" covers a vitamin (SPEC.md section 7).
+ * supplement": neither "medicine" nor "medication" covers a vitamin.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable

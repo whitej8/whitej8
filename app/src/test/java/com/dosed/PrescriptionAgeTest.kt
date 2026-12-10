@@ -137,7 +137,7 @@ class PrescriptionAgeTest {
             today,
         )
 
-        // Left out entirely, not imported and switched off (SPEC.md section 7), and skipped
+        // Left out entirely, not imported and switched off, and skipped
         // quietly: an expired prescription is not a medicine, so it is not news either
         // (user, 2026-11-29).
         assertEquals(listOf("levETIRAcetam"), result.medicines.map { it.name })

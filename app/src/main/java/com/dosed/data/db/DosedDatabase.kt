@@ -30,7 +30,7 @@ import com.dosed.data.db.entities.OutboundMessageEntity
 import com.dosed.data.db.entities.PlaceEntity
 
 /**
- * Schema **version 2**, written directly in the shape SPEC.md section 15 asks for. This is a new
+ * Schema **version 2**, written directly in the shape the app needs. This is a new
  * app with no existing install, so there is no migration history to carry and no column that
  * exists only because something used to need it.
  *

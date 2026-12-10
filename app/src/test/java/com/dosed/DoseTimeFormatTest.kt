@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * One way of writing a dose time, and one way of writing a length of time, so that the two can
- * never be mistaken for each other on the same card (SPEC.md section 3).
+ * never be mistaken for each other on the same card.
  */
 class DoseTimeFormatTest {
 

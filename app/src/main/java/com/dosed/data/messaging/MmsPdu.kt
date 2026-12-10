@@ -14,7 +14,7 @@ import java.io.ByteArrayOutputStream
  * encoding is unit-testable without a phone, a SIM or a carrier. What cannot be tested here is
  * whether a given carrier's MMSC accepts the result; a rejection comes back as a failure on the
  * outbox row, which Today reports, because a message that silently did not send is the worst
- * failure this app can have (SPEC.md section 6).
+ * failure this app can have.
  */
 object MmsPdu {
 

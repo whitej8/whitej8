@@ -11,7 +11,7 @@ import com.dosed.domain.DoseStatus
  *
  * A row opens when the dose does and closes with a status. Nothing about how it was fought with
  * is here: delays and retakes live in [AlarmStateEntity], which is deleted at close and never
- * copied into the log, which is why there is no column for either (SPEC.md section 15).
+ * copied into the log, which is why there is no column for either.
  */
 @Entity(
     tableName = "dose_events",
@@ -36,7 +36,7 @@ data class DoseEventEntity(
     val closedUtcMillis: Long? = null,
     val status: DoseStatus = DoseStatus.OPEN,
 
-    /** Taken anyway. Set with the verdict and the photo below (SPEC.md section 4). */
+    /** Taken anyway. Set with the verdict and the photo below. */
     val clearedByHand: Boolean = false,
     /**
      * What the check said at the time, in its own words, because that is what goes to the
@@ -45,7 +45,7 @@ data class DoseEventEntity(
     val checkVerdict: String? = null,
     /**
      * The override photo. The photo store has exactly one write path and it is reachable only
-     * from the override; a dose that passes writes nothing (SPEC.md section 4). Deleted at the
+     * from the override; a dose that passes writes nothing. Deleted at the
      * configured retention (section 12).
      */
     val photoPath: String? = null,
@@ -55,7 +55,7 @@ data class DoseEventEntity(
  * Per-medicine detail for one event: what was expected, and what was matched.
  *
  * Matches are counted, because matching is the reliable operation. The pile is not counted
- * (SPEC.md section 5).
+ *.
  */
 @Entity(
     tableName = "dose_lines",
@@ -95,7 +95,7 @@ data class DoseLineEntity(
  * The live state of a dose in flight.
  *
  * **Deleted when the dose closes.** None of it is history: a delay count or a retake count in the
- * log would be a column a doctor's export could quietly grow (SPEC.md sections 12 and 15).
+ * log would be a column a doctor's export could quietly grow.
  */
 @Entity(
     tableName = "alarm_state",
@@ -119,7 +119,7 @@ data class AlarmStateEntity(
     val nextAlarmUtcMillis: Long? = null,
     /**
      * When this dose closes as Missed. Measured back from the next dose, not forward from this
-     * one, which is what lets the window fit the schedule (SPEC.md section 3).
+     * one, which is what lets the window fit the schedule.
      */
     val missedCutoffUtcMillis: Long,
     /** The last failure the check reported, and how many times running. Section 5. */
@@ -133,8 +133,7 @@ data class AlarmStateEntity(
  * and no past feature vector is retained.
  *
  * It is deliberately demoted. It may lower a complaint and may never raise one or fill an
- * expectation, because it cannot name anything and naming is what the user needs (SPEC.md
- * section 5). A changed dose resets it: the learned handful described the old prescription.
+ * expectation, because it cannot name anything and naming is what the user needs. A changed dose resets it: the learned handful described the old prescription.
  */
 @Entity(
     tableName = "dose_signatures",

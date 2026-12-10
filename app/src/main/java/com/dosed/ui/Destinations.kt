@@ -4,12 +4,11 @@ package com.dosed.ui
  * Where the app can go.
  *
  * Today is the only entry point, and everything else hangs off its menu: a menu of destinations,
- * not a menu of choices, which is why it does not break the no-choices principle (SPEC.md
- * section 7).
+ * not a menu of choices, which is why it does not break the no-choices principle.
  *
  * Setup is deliberately **one** destination rather than a flow of them. The previous build sent
  * the user out to another screen and expected them back, and that round trip is what made
- * rotation restart the wizard (SPEC.md section 14), so the wizard's steps are state inside one
+ * rotation restart the wizard, so the wizard's steps are state inside one
  * destination and never routes of their own.
  */
 object Destinations {
@@ -30,7 +29,7 @@ object Destinations {
     const val HOME = "home"
     const val SETTINGS = "settings"
 
-    /** One medicine, opened as something to read rather than a form (SPEC.md section 7). */
+    /** One medicine, opened as something to read rather than a form. */
     const val MEDICINE = "medicine/{medicationId}"
 
     fun medicine(medicationId: Long): String = "medicine/$medicationId"

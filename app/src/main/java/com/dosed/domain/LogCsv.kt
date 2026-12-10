@@ -10,7 +10,7 @@ import java.time.format.DateTimeFormatter
  * **It carries no images, no delay counts, no retake counts and no location.** That is not an
  * oversight to be filled in later: a column that quietly appears in something a doctor sees is
  * the failure this guards against, which is why the absent columns are asserted by a test
- * (SPEC.md section 12).
+ *.
  */
 object LogCsv {
 

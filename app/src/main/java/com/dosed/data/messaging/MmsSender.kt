@@ -127,7 +127,7 @@ class MmsSender(private val app: DosedApp) {
  *
  * The send is marked as sent when the system takes it, because that is when it has left. This is
  * the correction: a rejection downgrades the row to failed with the reason, and Today reports it,
- * so a photograph that did not arrive is never mistaken for one that did (SPEC.md section 6).
+ * so a photograph that did not arrive is never mistaken for one that did.
  */
 class MmsSentReceiver : BroadcastReceiver() {
 

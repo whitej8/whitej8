@@ -81,7 +81,7 @@ object CaptureGate {
      *
      * The ruler is required rather than preferred. A reference taken without one has no size on
      * record and that medicine can never be size checked, and size is the only thing separating
-     * two strengths of the same tablet (SPEC.md section 5). Insisting costs a few seconds once,
+     * two strengths of the same tablet. Insisting costs a few seconds once,
      * at setup; letting it through costs the size check for as long as that medicine is taken.
      *
      * The reference is reported first, because it is the one of the two that can be wrong rather

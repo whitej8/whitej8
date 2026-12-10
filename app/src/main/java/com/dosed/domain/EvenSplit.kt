@@ -5,7 +5,7 @@ package com.dosed.domain
  *
  * Two doses belong twelve hours apart, three eight, four six. That is what the gap between doses
  * is for: an even day is the one that keeps every dose window apart from its neighbours
- * (SPEC.md section 3), and it is also the easiest day to remember.
+ *, and it is also the easiest day to remember.
  *
  * The app proposes it and never imposes it. Moving one time by hand is a deliberate act, so the
  * other times stay where they are and the offer to even them up is a prompt with a button, not a

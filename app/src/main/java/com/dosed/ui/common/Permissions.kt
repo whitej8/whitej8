@@ -35,14 +35,14 @@ import com.dosed.alarm.canUseFullScreen
  *
  * The one it exists for is SEND_SMS. In the previous build it was never requested, so the texts
  * failed, the outbox gave up, and a missed dose produced silence that read exactly like a dose
- * taken on time (SPEC.md section 17).
+ * taken on time.
  */
 /**
  * The one button on the first screen: every runtime permission the app needs, in one run of
  * system dialogs, and the way off that screen once they are there.
  *
  * The permissions are not optional extras. Without the camera there is no check, and without
- * texts a missed dose is silence (SPEC.md section 17), so somebody who refuses them does not
+ * texts a missed dose is silence, so somebody who refuses them does not
  * want this app (user, 2026-12-04). That is why there is one button and no report: it asks, and
  * it asks again on every tap rather than turning into a list of faults. The dialogs are not
  * opened for them either, because a tap is what says the screen has been read.

@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * One window, the same either side of every dose time. SPEC.md section 3, as it now stands.
+ * One window, the same either side of every dose time.
  */
 class DoseWindowsTest {
 

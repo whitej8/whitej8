@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  *
  * Alarm receivers, a foreground service and a worker all need the same singletons from outside
  * any activity, and a few lazy fields on the Application do that with less machinery than a
- * framework (SPEC.md section 18). Each one is built on first use, so nothing is opened on a cold
+ * framework. Each one is built on first use, so nothing is opened on a cold
  * start that a boot-time receiver does not actually need.
  *
  * Everything that is not Android reaches the rest of the app as plain Kotlin, because that is the

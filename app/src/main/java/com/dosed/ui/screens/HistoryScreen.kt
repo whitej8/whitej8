@@ -85,7 +85,7 @@ class HistoryViewModel(private val app: DosedApp) : ViewModel() {
 
     /**
      * One tap to record a missed dose as taken late. A log correction, not a reopening: nothing
-     * is sent, because the missed message already went (SPEC.md section 3).
+     * is sent, because the missed message already went.
      */
     fun takenLate(eventId: Long) {
         viewModelScope.launch {
@@ -112,7 +112,7 @@ class HistoryViewModel(private val app: DosedApp) : ViewModel() {
 
 /**
  * A read only log by day. Overrides show what the check said at the time, and a missed dose that
- * was actually taken can be corrected with one tap (SPEC.md section 12).
+ * was actually taken can be corrected with one tap.
  */
 @Composable
 fun HistoryScreen(onBack: () -> Unit) {
@@ -184,7 +184,7 @@ fun HistoryScreen(onBack: () -> Unit) {
                     }
                     if (entry.status == DoseStatus.MISSED) {
                         // A log correction, not a reopening: nothing is sent, because the missed
-                        // message already went (SPEC.md section 3).
+                        // message already went.
                         OutlinedButton(onClick = { model.takenLate(entry.eventId) }) {
                             Text("DOSED late")
                         }

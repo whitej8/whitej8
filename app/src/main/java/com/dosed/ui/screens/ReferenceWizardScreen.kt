@@ -44,7 +44,7 @@ import java.io.File
  * One medicine at a time, with a confirmation step and an advance to the next.
  *
  * The wording changes with the form, because not every medicine is a pill, and the button names
- * the job rather than the mechanism (SPEC.md section 9).
+ * the job rather than the mechanism.
  */
 @Composable
 fun ReferenceWizardScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) {

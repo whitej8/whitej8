@@ -6,7 +6,7 @@ import com.dosed.domain.ExpectedLine
  * The check.
  *
  * **Match pills against what the dose expects. When every expectation is matched exactly, the
- * dose is done. Anything else is something being wrong** (SPEC.md section 5).
+ * dose is done. Anything else is something being wrong**.
  *
  * "Exactly" cuts both ways. Fewer matches than expected is a skipped pill; more is a failure too,
  * because the realistic error is not a foreign pill appearing, it is one medicine taken twice

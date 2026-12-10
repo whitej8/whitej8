@@ -7,8 +7,7 @@ import kotlin.math.abs
  *
  * **Exposure is checked first, and that order is not incidental.** The previous build reported
  * "can't see the medicines" for a frame that was simply too dark, because finding them needs
- * light, and the person was left trying to arrange pills that were never the problem (SPEC.md
- * section 5).
+ * light, and the person was left trying to arrange pills that were never the problem.
  *
  * **It judges the subject, not the surface.** It used to take the mean luma of the whole frame,
  * which is a measurement the app's own instructions break: a pill goes on a **dark** surface, so

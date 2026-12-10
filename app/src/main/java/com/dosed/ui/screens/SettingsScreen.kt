@@ -104,7 +104,7 @@ class SettingsViewModel(private val app: DosedApp) : ViewModel() {
 /**
  * Every number in the app, with its default and its range, in one place and out of the daily
  * path. The defaults are chosen so that it is correct without anyone opening this screen
- * (SPEC.md section 13).
+ *.
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {

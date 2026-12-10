@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
  * **Until setup is complete, it opens on the wizard, every launch** (user, 2026-12-09). A first
  * launch that lands on Today shows a screen with nothing on it, and nothing on that screen says
  * a wizard exists: the previous build hid setup behind a menu row and it was never found
- * (SPEC.md section 14).
+ *.
  *
  * Complete means a dose time that can actually be checked: medicines in it, every one of them
  * photographed. It used to mean a flag called `setupSeen`, which is set when the wizard is

@@ -132,7 +132,7 @@ fun ImportScreen(onBack: () -> Unit, onDone: () -> Unit, onTypeOneIn: () -> Unit
 /**
  * Step one of setup, and the one place more than one way in is shown, because the fallbacks have
  * to be discoverable. The picker does not open by itself: landing in a system file dialog with no
- * idea why is worse than a sentence of context (SPEC.md section 14).
+ * idea why is worse than a sentence of context.
  */
 @Composable
 private fun StartStep(

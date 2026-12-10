@@ -8,7 +8,7 @@ package com.dosed.domain
  * could be taken twice. That is the risk worth naming, and it is named rather than hinted at.
  *
  * The person may always confirm. A schedule the app refuses to accept is a schedule that gets
- * kept on paper instead (SPEC.md section 8).
+ * kept on paper instead.
  */
 object ScheduleWarning {
 

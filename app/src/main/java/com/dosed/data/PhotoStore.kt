@@ -12,7 +12,7 @@ import java.io.File
  * Two kinds, and only two. **Reference photographs** are kept for as long as the medicine is: they
  * are what the check matches against. **An override's dose photo** is written on one path only,
  * from Taken anyway, and deleted at its retention. A dose that passes writes nothing at all
- * (SPEC.md sections 4 and 12).
+ *.
  */
 class PhotoStore(private val context: Context) {
 
@@ -66,7 +66,7 @@ class PhotoStore(private val context: Context) {
 
     /**
      * The one and only place a dose photo is written, and it is reachable only from the override.
-     * A dose that passes writes nothing at all (SPEC.md section 4).
+     * A dose that passes writes nothing at all.
      */
     fun overrideFile(eventId: Long): File = File(overrides, "dose-$eventId.jpg")
 

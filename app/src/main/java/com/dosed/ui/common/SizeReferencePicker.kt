@@ -30,7 +30,7 @@ import com.dosed.vision.SizeReference
  * A card needs no telling, since every card of the usual shape is 85.60 mm long. A coin does: a
  * quarter, a dime, a nickel and a penny are 24.26, 17.91, 21.21 and 19.05 mm, and the whole reason
  * a ruler is in the frame is that nothing in the frame has a known size yet, so no photograph can
- * say which one is lying there (SPEC.md section 5).
+ * say which one is lying there.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

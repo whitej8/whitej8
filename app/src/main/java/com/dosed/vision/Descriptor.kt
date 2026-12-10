@@ -10,8 +10,7 @@ import kotlin.math.sqrt
  * **Absolute size is not one of them, and that follows from the spec's own rules.** Nothing asks
  * for a palm any more, and a reference photo is one pill alone on a dark surface at an unknown
  * distance, so there is no scale reference at either end. What is available is the ratio between
- * regions within one frame, and that is a tiebreaker rather than part of the distance (SPEC.md
- * section 5).
+ * regions within one frame, and that is a tiebreaker rather than part of the distance.
  *
  * The consequence has to be stated rather than discovered: two medicines identical in colour and
  * shape but different in size cannot be told apart. That is the lookalike case, and the lookalike

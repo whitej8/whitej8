@@ -9,21 +9,20 @@ Current version **RC001**.
 
 ## Documents
 
-**The code is the source of truth for what the app does.** There is no maintained specification,
-by decision (user, 2026-12-10): the user directs the work, and a document nobody updates is worse
-than none because it is trusted and wrong.
+**The code is the source of truth, and it is the only one.** There is no specification. There was
+one, and it was deleted on 2026-12-10 along with the README, the build order and two older
+handoffs, because multiple sources of truth only ever go out of sync (user). The spec described
+what the project was thought to need at the start; testing made it something else.
 
-Where the reasoning lives instead:
+So this file is the only document, and it holds no behaviour. Reasoning lives in two places:
 
-- **Comments in the code**, which cite the decision and its date. This is the project's memory and
-  the reason the comment style below is not optional.
-- **Commit messages**, which carry the why of each change at length.
-- **This file**, for the map and the rules. Keep it current; it is short on purpose.
+- **Comments in the code**, which say why and cite the decision and its date. This is the
+  project's memory, which makes the comment style below load-bearing rather than a preference.
+- **Commit messages**, which carry the why of each change at length. `git log` is the record.
 
-`SPEC.md`, `BUILD.md`, `README.md`, `HANDOFF.md` and `SPEC-MODIFICATIONS.md` are **history** and
-each says so at the top. `SPEC.md` is still the only record of some decisions, especially the
-caregiver wording and what was deliberately cut, and its banner names which sections still match
-the code. Read it for rationale, never for behaviour, and verify against the code first.
+Do not reintroduce a document that restates what the code does. If a decision needs recording,
+it goes in the comment next to the thing it governs. The deleted documents are in git history at
+`f358ddd` if a past decision ever needs looking up.
 
 ## Rules that cause real damage
 

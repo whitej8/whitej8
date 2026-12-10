@@ -48,7 +48,7 @@ internal const val WORKING_ON_IT = "Got it. Working on it."
  * One dose, from the camera opening to the dose closing.
  *
  * **A dose can always be cleared by the person taking it.** No state of this screen, no camera
- * failure and no revoked permission may leave a dose uncloseable (SPEC.md section 2).
+ * failure and no revoked permission may leave a dose uncloseable.
  */
 class DoseViewModel(private val app: DosedApp, private val eventId: Long) : ViewModel() {
 
@@ -239,7 +239,7 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
      * share sheet. Call sends it too, so the caregiver is looking at the pills when they answer.
      *
      * It goes through the outbox, which retries and says so on Today if it cannot get through
-     * (SPEC.md section 6), so nobody is left believing a message went when it did not.
+     *, so nobody is left believing a message went when it did not.
      */
     fun askForHelp() {
         if (helpAsked) return
@@ -522,7 +522,7 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         log.deleteAlarmState(eventId)
         app.notifications.cancelDose(eventId)
         // Pill counts come down at the dose, on Taken and on a manual review, never on Missed:
-        // that is when a pill is actually consumed (SPEC.md section 12).
+        // that is when a pill is actually consumed.
         app.stock.consumeForDose(eventId)
 
         // A dose that was taken is day one of any course it starts, and possibly the last day of

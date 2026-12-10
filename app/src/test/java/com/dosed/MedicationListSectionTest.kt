@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * The medication list has to be found before anything is parsed, because everything else in a
- * clinical export also has drug names and units in it. SPEC.md section 7.
+ * clinical export also has drug names and units in it.
  */
 class MedicationListSectionTest {
 

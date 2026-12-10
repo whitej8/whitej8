@@ -22,7 +22,7 @@ data class StockLine(
  * Two numbers per medicine, because a bottle and a pill box are different places. **Filling the
  * box moves pills; it does not consume them**, and that is exactly what makes a reorder visible
  * at the right moment: the bottle is low while a full box still stands between you and running
- * out (SPEC.md section 12).
+ * out.
  */
 class StockKeeper(private val app: DosedApp) {
 

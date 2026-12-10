@@ -17,7 +17,7 @@ package com.dosed.domain
  * Two networks with identical gateway, DHCP server and DNS could match each other. Matching
  * requires being joined to the other network, which requires its password, so the realistic
  * confusion is between two networks somebody already has access to. For telling home from a
- * café it is as good, and it costs no permission at all (SPEC.md section 10).
+ * café it is as good, and it costs no permission at all.
  */
 data class HomeFingerprint(
     /** The router this connection goes through, as an address. */

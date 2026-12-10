@@ -5,7 +5,7 @@ package com.dosed.vision
  *
  * A photograph has no scale in it. Two tablets of the same medicine at different strengths can
  * differ by two millimetres and nothing else, so size is the only thing that separates them, and
- * size needs something of known size in the frame beside them (SPEC.md section 5).
+ * size needs something of known size in the frame beside them.
  *
  * A card was the only answer for a while, because **ISO/IEC 7810 ID-1 is 85.60 mm by 53.98 mm
  * everywhere in the world**: a bank, loyalty, hotel-key or library card all measure the same, so

@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.Flow
  * **An alert that silently failed to send is the worst failure this app can have**, because
  * silence is indistinguishable from a dose taken on time. So nothing is fired and forgotten:
  * every message is a row that retries with exponential backoff, and one that cannot be sent at
- * all is said out loud on Today (SPEC.md section 6).
+ * all is said out loud on Today.
  */
 class CaregiverOutbox(private val app: DosedApp) {
 
