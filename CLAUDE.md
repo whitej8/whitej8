@@ -133,12 +133,55 @@ PowerShell **corrupts binary redirection**, so pull files with Bash:
 
 Icon badge, if ever needed: `python tools/make_launcher_icons.py RC001`.
 
+## Undecided, and settled against
+
+Decisions the code cannot hold, because they are about what is not built. Recovered from the
+deleted spec on 2026-12-10; two of its eight open items turned out to be settled in code already
+and are listed below as closed.
+
+Still open:
+
+- **How good the check has to be.** How often it may refuse a correct dose before that is
+  unacceptable. Deliberately unanswered until there is a photo corpus to measure against, because
+  a number picked in advance would be invented. Which error to prefer is decided; the rate is not.
+- **Whether email to a caregiver ever gets built.** Specified, unbuilt. It stays that way at least
+  until the app goes beyond the first household.
+- **Whether the running-out text goes to the caregiver by default.** Currently on.
+- **Whether override photographs belong in the export.** Currently out, on the grounds that a
+  doctor wants the log.
+- **Signing.** The release build is unsigned and there is no keystore. `*.jks` and `*.keystore`
+  are gitignored, so one can be made without risk of committing it.
+
+Settled, do not reopen. Each was tried or proposed and rejected:
+
+- Sourcing published pill images instead of the user's own photographs.
+- A per-line checkbox approval before import. Everything imports, then gets edited.
+- Setup as separate navigation destinations. It is one self-contained wizard.
+- A 30 minute alarm repeat. It is 10.
+- "Pill Check" as the name. It is Dosed.
+- Approximation. The check is expected to be correct, not close.
+- Counting the pills in the photograph as part of the verdict. Everything expected matched means
+  done; anything else means something is wrong.
+- Two phones, a watcher role, a cloud relay. One phone, and a caregiver with a phone number.
+- A fixed hour for the automatic dose split to anchor to. `EvenSplit` takes the anchor as a
+  parameter, from a time someone actually chose.
+- A fixed gap below which a crowded dose time is warned about. `ScheduleWarning.crowding` derives
+  it from the window, warns, and allows it anyway.
+- A second opinion over an API. Never built, and the app holds no `INTERNET` permission.
+
+
 ---
 
 # Where it stands
 
 RC001 is clean-installed on the phone with no data at all: no medicines, no reference photographs,
 no alarms. Setup starts from zero.
+
+The original full-resolution photographs are **outside the repo**, in `../pillcheck-photos`,
+with a README naming each one. They were recovered from a temporary scratchpad on 2026-12-10 and
+are not backed up. The committed `.argb` fixtures are 480 px derivatives of them, so that folder
+is the only way to re-derive anything at another resolution, and the only photograph of a real
+dose in a hand is in it.
 
 Two things are unproven rather than unbuilt. **A dose check has never produced a verdict on any
 build.** And `pill_embedder.tflite` has never shipped, so there is no `assets/` directory,
