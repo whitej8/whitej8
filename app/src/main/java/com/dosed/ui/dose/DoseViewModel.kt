@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dosed.DosedApp
+import com.dosed.trace
+import com.dosed.ui.camera.decodeDownsampled
 import com.dosed.domain.CaregiverMessages
 import com.dosed.domain.CourseFinished
 import com.dosed.domain.DoseSchedule
@@ -139,8 +141,38 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
     private var doseDate: LocalDate? = null
     private var doseMinuteOfDay: Int? = null
 
+    /** The enrolled set, built on the first capture of this screen and kept for the rest. */
+    private var enrolled: List<DoseCheck.Enrolled>? = null
+
     init {
-        viewModelScope.launch { load() }
+        viewModelScope.launch {
+            hush()
+            load()
+        }
+    }
+
+    /**
+     * The alarm stops the moment the camera is open (user, 2026-12-09).
+     *
+     * Somebody standing over their pills with the phone in their hand has answered the alarm, and
+     * leaving it ringing while they work is the app shouting at someone already doing what it
+     * asked. The screen says as much about the delay controls, that once the camera is open the
+     * notification is gone, and it was not true: nothing cancelled it, so it rang on through the
+     * capture and the check.
+     *
+     * It is silenced rather than settled. The dose is still open and nothing has been taken, so
+     * the next alarm is pushed out by one repeat instead of being cancelled: walk away from this
+     * screen without finishing and it comes back, which is the whole point of it.
+     */
+    private suspend fun hush() {
+        app.notifications.cancelDose(eventId)
+        val state = app.database.doseLog().alarmState(eventId) ?: return
+        val quietUntil = Instant.now()
+            .plusSeconds(DoseSchedule.MINIMUM_REPEAT_MINUTES * 60L)
+            .toEpochMilli()
+        // Never bring an alarm forward: a delay the person asked for outranks this.
+        if ((state.nextAlarmUtcMillis ?: 0L) >= quietUntil) return
+        app.database.doseLog().putAlarmState(state.copy(nextAlarmUtcMillis = quietUntil))
     }
 
     private suspend fun load() {
@@ -251,7 +283,17 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         _state.value = _state.value.copy(checking = true)
 
         viewModelScope.launch {
+            // The reference camera says every step out loud and the dose camera said nothing at
+            // all, so a dose that took minutes left no trace of where they went (user,
+            // 2026-12-09). One filter, `adb logcat -s Dosed`, now catches both.
+            val began = System.currentTimeMillis()
+            trace("dose check: start ${bitmap.width}x${bitmap.height}")
             val outcome = withContext(Dispatchers.Default) { check(bitmap) }
+            trace(
+                "dose check: ${outcome.verdict.javaClass.simpleName}, " +
+                    "${outcome.regionsFound} regions, sizeChecked=${outcome.sizeChecked}, " +
+                    "${System.currentTimeMillis() - began} ms",
+            )
             when (val verdict = outcome.verdict) {
                 DoseCheck.Verdict.YouDosed -> close(DoseStatus.TAKEN, null, null)
 
@@ -308,6 +350,17 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
 
     /** The whole enrolled set, so a medicine from another dose can be named. */
     private suspend fun enrolledSet(): List<DoseCheck.Enrolled> {
+        // Built once and kept. References cannot change while this screen is open: the only way
+        // to add or replace one is the walkthrough, which this screen is not. Rebuilding it per
+        // capture meant every retake paid for every reference again.
+        enrolled?.let { return it }
+        val built = buildEnrolled()
+        enrolled = built
+        trace("dose check: enrolled ${built.size} medicines, ${built.sumOf { it.faces.size }} faces")
+        return built
+    }
+
+    private suspend fun buildEnrolled(): List<DoseCheck.Enrolled> {
         val medicines = app.database.medicines().activeList().filter { it.requiresImage }
         val lookalikes = app.database.medicines().lookalikePairsNow()
         return medicines.mapNotNull { medicine ->
@@ -317,9 +370,15 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
             // (user, 2026-12-04).
             val references = app.database.medicines().referenceList(medicine.id)
             val faces = references.mapNotNull { reference ->
-                val bitmap = android.graphics.BitmapFactory.decodeFile(reference.path)
+                // Downsampled while it is read, never after. A reference taken before the camera
+                // cropped them is the whole 4096x3072 frame, which `decodeFile` turns into 50 MB
+                // of bitmap to then throw nearly all of away; ten of those on every shutter press
+                // is why a dose took minutes to answer (user, 2026-12-09). The check works at 480
+                // pixels across, so nothing above is of any use to it.
+                val bitmap = decodeDownsampled(File(reference.path), REFERENCE_READ_WIDTH)
                     ?: return@mapNotNull null
-                val pixels = bitmap.scaledToCheckSize().toPixels()
+                val pixels = bitmap.toPixels()
+                bitmap.recycle()
                 val lab = LabImage(pixels)
                 // Not the card: it is pale, solid, and in a reference photograph it is
                 // usually the largest thing in the frame.
@@ -488,6 +547,14 @@ class DoseViewModel(private val app: DosedApp, private val eventId: Long) : View
         super.onCleared()
     }
 }
+
+/**
+ * How wide a reference is read at.
+ *
+ * One step above the 480 the check works at, so the downsample is doing the work rather than the
+ * scaler, and a 4096-wide frame costs about 3 MB instead of 50.
+ */
+private const val REFERENCE_READ_WIDTH = 960
 
 /** The check runs on a modest image: a phone frame is far more pixels than the rules need. */
 fun Bitmap.scaledToCheckSize(target: Int = 480): Bitmap {

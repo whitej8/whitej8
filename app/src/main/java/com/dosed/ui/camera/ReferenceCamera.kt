@@ -480,7 +480,10 @@ private fun ReferenceCameraForStep(
             // The guide, over the preview, in the preview's own pixels. Every line and every
             // word is white with a black outline, so none of it disappears into a dark placemat
             // or a light counter (user, 2026-12-08).
-            if (report == null) GuideOverlay()
+            if (report == null) {
+                GuideOverlay()
+                LevelBubble()
+            }
 
             val current = report
             if (current != null) {

@@ -131,6 +131,7 @@ fun ReferenceWizardScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) 
                 "One color, with no pattern or grain.",
                 "A matte finish, with no shine or glare.",
                 "Darker than the medicine. Most medicines are pale, so dark usually wins.",
+                "Flat and level. A tablet lying on a slope photographs smaller than it is.",
             ).forEach { Text("•  $it", style = MaterialTheme.typography.bodyLarge) }
 
             Spacer(Modifier.height(8.dp))
@@ -163,7 +164,10 @@ fun ReferenceWizardScreen(onBack: () -> Unit, onContinue: (() -> Unit)? = null) 
                     "how big everything else in the photo is. Any card of the usual shape will " +
                     "do, expired or not. Nothing on it is read or stored. Two of a medicine " +
                     "lets me photograph both of its sides at once; one is fine, and I will ask " +
-                    "for the other side afterwards.",
+                    "for the other side afterwards. Lay everything flat and hold the " +
+                    "phone flat over it: the ring on the camera screen turns green " +
+                    "when it is flat enough. A tilted photo makes a medicine measure " +
+                    "smaller than it really is.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

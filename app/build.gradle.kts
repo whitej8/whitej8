@@ -29,6 +29,11 @@ val buildCandidate = "bc027"
  * Android would refuse to install it over what is already on the phone. The only way past
  * that refusal is an uninstall, which deletes the medicines and every reference photograph,
  * so the tag keeps climbing and the candidate is named here instead.
+ *
+ * **This is a release counter and it does not move with a build** (user, 2026-12-09). The tag
+ * above counts builds and goes up every time one is put on a phone; this counts releases and
+ * goes up when a release is made. Many build candidates belong to one release candidate, which
+ * is the whole point of having two numbers. Nobody changes it as part of building.
  */
 val releaseCandidate = "RC001"
 
@@ -46,13 +51,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Shown under the icon in the launcher, in Settings, and in every permission dialog
-        // Android puts the app's name in. It is the **build tag and nothing else** (user,
-        // 2026-12-07): the icon already says DOSED, in its own lettering, so the name beside it
-        // spent its width repeating that and truncating the one part that changes. It names the
-        // build rather than the release candidate, because "Dosed RC001" was on screen while
-        // bc006 was the thing being tested (user, 2026-12-03).
-        resValue("string", "app_label", buildCandidate)
-        resValue("string", "build_tag", "$releaseCandidate ($buildCandidate)")
+        // Android puts the app's name in. It is the **release candidate and nothing else**
+        // (user, 2026-12-09): the icon already says DOSED, in its own lettering, so the name
+        // beside it spent its width repeating that and truncating the one part that changes.
+        //
+        // It used to be the build tag, because "Dosed RC001" had been on screen while bc006 was
+        // the thing being tested (user, 2026-12-03). That cannot happen now: the build tag is
+        // frozen and the release candidate is the version, so naming the build showed a number
+        // that will never change again while hiding the only one that does.
+        resValue("string", "app_label", releaseCandidate)
+        resValue("string", "build_tag", releaseCandidate)
     }
 
     // MediaPipe ships ~42 MB of native libraries across four CPU architectures, and a sideloaded

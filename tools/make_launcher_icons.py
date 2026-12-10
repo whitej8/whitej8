@@ -137,7 +137,11 @@ SEGMENTS = {
 # D on a seven-segment display is the same box as O, so DOSED reads as two blanks, an S, an E
 # and a third blank. The lowercase d is the shape a real display uses for the letter, and it is
 # the one that lets the word be read.
-BADGE_SUBSTITUTES = {"D": "d"}
+#
+# R has no shape at all on seven segments, and every real display that has to show one shows the
+# lowercase r. The tag became the release candidate on 2026-12-09, so the badge has to spell
+# RC001 and this is how a scale would spell it.
+BADGE_SUBSTITUTES = {"D": "d", "R": "r"}
 
 
 def draw_segments(draw, text, left, top, width, height, scale, thickness):
