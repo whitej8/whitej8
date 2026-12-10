@@ -9,12 +9,21 @@ Current version **RC001**.
 
 ## Documents
 
-- **`SPEC.md`** is the single source of truth for behaviour. 20 sections, listed by `grep '^## '`.
-  Section 20 is open items.
-- **`BUILD.md`** is the work order. It states no requirements, only pointers into SPEC.md.
-- **This file** is how to work in the code. It states no behaviour either.
-- `README.md`, `HANDOFF.md` and `SPEC-MODIFICATIONS.md` are **superseded** and say so at the top.
-  History only. Three simultaneously authoritative documents is why this was restarted once.
+**The code is the source of truth for what the app does.** There is no maintained specification,
+by decision (user, 2026-12-10): the user directs the work, and a document nobody updates is worse
+than none because it is trusted and wrong.
+
+Where the reasoning lives instead:
+
+- **Comments in the code**, which cite the decision and its date. This is the project's memory and
+  the reason the comment style below is not optional.
+- **Commit messages**, which carry the why of each change at length.
+- **This file**, for the map and the rules. Keep it current; it is short on purpose.
+
+`SPEC.md`, `BUILD.md`, `README.md`, `HANDOFF.md` and `SPEC-MODIFICATIONS.md` are **history** and
+each says so at the top. `SPEC.md` is still the only record of some decisions, especially the
+caregiver wording and what was deliberately cut, and its banner names which sections still match
+the code. Read it for rationale, never for behaviour, and verify against the code first.
 
 ## Rules that cause real damage
 

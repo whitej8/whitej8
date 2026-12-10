@@ -1,3 +1,9 @@
+> **History only, from 10 Dec 2026.** Nobody maintains this. It is a work order built entirely
+> from pointers into `SPEC.md`, which is itself history now, so its sequencing and its blocked-on
+> list are both out of date. The user decides what gets built next.
+>
+> Its "Traps the old build already found" section is still worth reading once.
+
 # Dosed, build order
 
 A work order, not a specification. 23 Nov 2026.

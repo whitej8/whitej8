@@ -1,6 +1,15 @@
+> **History only, from 10 Dec 2026. The code is the source of truth for what the app does.**
+> Nobody maintains this. It is kept because it records decisions and their reasons that exist
+> nowhere else. **Verify anything here against the code before acting on it.**
+>
+> Known stale: section 5 has the card found by shape detection, which the guide box replaced with
+> verification, and specifies a second opinion over an API that was never built and for which the
+> app holds no network permission. Section 9 predates cropping references to the pill. Sections 3,
+> 4, 6, 7, 8 and 10 through 14 still match the code as of this date.
+
 # Dosed, build specification
 
-Version 2.2, 23 Nov 2026. Single source of truth.
+Version 2.2, 23 Nov 2026.
 
 ## 0. What this replaces
 
