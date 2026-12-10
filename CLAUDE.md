@@ -18,10 +18,14 @@ Current version **RC001**.
 
 ## Rules that cause real damage
 
-- **Never build, install, or change a version without an explicit go-ahead.** The user compiles
-  the issues, we discuss, then it gets written.
-- **`releaseCandidate = "RC001"` is the version and it is a *release* counter.** Only the user
-  moves it. **`buildCandidate` is frozen at `bc027`; never bump it.** It survives only because
+- **Never build or install without an explicit go-ahead.** The user compiles the issues, we
+  discuss, then it gets written.
+- **`releaseCandidate` in `app/build.gradle.kts` counts builds that go on the device, not builds.**
+  Compiling and running tests never touches it. "Build and push" means a release candidate is
+  being made: increment it as part of that work, without being asked again.
+- **If asked to push a build whose RC has not been incremented, ask whether to bump it first.**
+  Two different APKs answering to one name is the thing this number exists to prevent.
+- **`buildCandidate` is retired and frozen at `bc027`.** Never bump it. It survives only because
   `versionCode` must be an integer. It appears nowhere the user can see.
 - **Never `fallbackToDestructiveMigration`.** Room is at version 6, schemas are exported to
   `app/schemas/`, and `MigrationTest` guards them. A schema change gets a real migration.
