@@ -83,16 +83,22 @@ history, export, home, settings, plus `medicine/{id}` and `dose/{eventId}`).
 
 **`domain/` and `vision/` contain zero Android imports.** Verified: 0 of 18 files and 0 of 19.
 Everything decidable from values lives there as a plain object and gets a JVM unit test. Android
-and Compose code stays thin enough not to need one. There are 37 test files.
+and Compose code stays thin enough not to need one. There are 35 test files.
 
 When adding logic, put it in `domain/` or `vision/` with a test, and call it from the UI. Do not
 put a rule in a composable or a view model where it cannot be tested.
 
 ## Testing against real photographs
 
-Convert the photograph to an `.argb` fixture in `app/src/test/resources/frames/` and run it
-through the real code in `RealDoseTest` or `RealFrameTest`. That exercises the actual Kotlin on
-the JVM with no device.
+**There are none in the repository.** The seven `.argb` fixtures and the two tests that read
+them, `RealDoseTest` and `RealFrameTest`, were deleted on 2026-12-11 (user). Every one had been
+shot before the card guide existed, on a wooden table against a nickel or on leather, so none
+showed what the app actually captures now, and thresholds measured against them described a
+camera setup that no longer exists.
+
+The method still stands, and the next real frames should come back as fixtures. Make one with
+`tools/frame_fixture.py`, put it in `app/src/test/resources/frames/`, and read it through the
+real code in a test. That exercises the actual Kotlin on the JVM with no device.
 
 **Do not reimplement the vision rules in another language to measure an image.** A second copy
 drifts and then reports on itself. On 2026-12-09 a Python stand-in used principal components where
@@ -179,9 +185,9 @@ no alarms. Setup starts from zero.
 
 The original full-resolution photographs are **outside the repo**, in `../pillcheck-photos`,
 with a README naming each one. They were recovered from a temporary scratchpad on 2026-12-10 and
-are not backed up. The committed `.argb` fixtures are 480 px derivatives of them, so that folder
-is the only way to re-derive anything at another resolution, and the only photograph of a real
-dose in a hand is in it.
+are not backed up. They are kept as history rather than as a corpus: every one predates the card
+guide, which is why their derivatives were deleted from the suite on 2026-12-11. The only
+photograph of a real dose in a hand is among them.
 
 Two things are unproven rather than unbuilt. **A dose check has never produced a verdict on any
 build.** And `pill_embedder.tflite` has never shipped, so there is no `assets/` directory,

@@ -3,7 +3,7 @@
 
 Unit tests compile against `android.jar`, where `java.awt` and `ImageIO` do not exist, so a
 fixture cannot be a PNG. This writes raw ARGB with an 8-byte header (width, height, both
-big-endian int32), which `RealFrameTest` reads with a `DataInputStream`.
+big-endian int32), read back with a `DataInputStream`.
 
 The crop is the camera preview with the overlay cut away, scaled to the width `onFrame` works
 at. What the gates see in the app is the analysis frame rather than the preview, so a fixture is
